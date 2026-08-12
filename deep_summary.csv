@@ -1,0 +1,9 @@
+dataset,series,distortion
+Bioresponse,random deep net,0.2344582974910736
+Bioresponse,trained deep net,0.02395632676780224
+Gina,random deep net,0.23094917833805084
+Gina,trained deep net,0.037044376134872437
+Christine,random deep net,0.23061487078666687
+Christine,trained deep net,0.034826770424842834
+20 Newsgroups,random deep net,0.24664054811000824
+20 Newsgroups,trained deep net,0.03219301626086235

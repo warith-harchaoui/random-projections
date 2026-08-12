@@ -1,0 +1,1323 @@
+\documentclass[11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{siunitx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, fit, backgrounds, calc}
+\graphicspath{{../figures/}}
+
+% Shared TikZ styles for the schematics in this document.
+\tikzset{
+  rpbox/.style={draw, rounded corners=2pt, minimum height=9mm, minimum width=15mm,
+                align=center, font=\small, fill=blue!5, draw=blue!50!black},
+  rpop/.style={draw, circle, inner sep=1pt, fill=black!5, font=\footnotesize},
+  rparrow/.style={-{Stealth[length=2.2mm]}, thick, draw=blue!50!black},
+}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  citecolor=blue!50!black,
+  urlcolor=blue!50!black,
+  pdftitle={Random Projections \\ Theory, Constructions, Practice \\ Kernel and Deep Extension},
+  pdfauthor={Warith Harchaoui}
+}
+
+\usepackage[round]{natbib}
+\bibliographystyle{plainnat}
+
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{Random Projections\\
+Theory, Constructions, Practice,\\
+Kernel and Deep Extensions}
+\author{Warith Harchaoui}
+\date{Summer 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Random projections map a set of high-dimensional points into a much
+lower-dimensional space using a random linear map, chosen without ever
+looking at the data, while approximately preserving pairwise distances.
+We derive the theoretical foundation of that guarantee, the
+Johnson-Lindenstrauss lemma \citep{johnsonlindenstrauss1984}; survey the
+main advantages of the technique over data-dependent alternatives such
+as principal component analysis (PCA) or the singular value
+decomposition (SVD); walk through the three construction families in
+common use, dense Gaussian matrices, Achlioptas's sparse construction
+\citep{achlioptas2003}, and the Fast Johnson-Lindenstrauss Transform
+\citep{ailonchazelle2006,ailonchazelle2009}; survey typical use cases,
+including a verified account of \code{TurboVec}, an open-source vector
+index whose underlying quantization algorithm applies a
+Johnson-Lindenstrauss transform directly; present an optimization-based
+alternative to drawing the matrix at random, one that provably converges
+to a deterministic projection satisfying the same guarantee
+\citep{tsikouras2024}; carry the recipe to a non-Euclidean extension,
+random Fourier features, which bring a structured random map plus
+concentration to kernel machines \citep{rahimirecht2007}; and close with
+a deep extension, where a random-weight neural network already preserves
+distances \citep{giryes2016} and the same derandomization trains a deep
+map toward the guarantee \citep{tsikouras2025derand}.
+\end{abstract}
+
+\clearpage
+\tableofcontents
+\clearpage
+
+\section{Introduction}
+\label{sec:intro}
+
+A dataset of $n$ points in $\mathbb R^d$ is expensive to search, cluster,
+or index whenever $d$ is large: distance computations scale linearly
+with $d$. Many algorithms with attractive low-dimensional running
+times degrade sharply as $d$ grows regardless, the phenomenon usually
+called the curse of dimensionality. A \emph{random projection} sidesteps the
+question of which coordinates matter by discarding coordinates
+altogether: it multiplies every point by a single random matrix
+$R \in \mathbb R^{k \times d}$ with $k \ll d$, producing a
+$k$-dimensional sketch of each point. What makes this useful rather
+than merely fast is a nontrivial guarantee: for the right family of
+random matrices and the right choice of $k$, pairwise Euclidean
+distances between the $n$ points survive the projection almost
+unchanged, with high probability, no matter what the original $d$
+coordinates were. Vempala's monograph gives a fuller, book-length
+treatment of the method; we only summarize it here
+\citep{vempala2004}. Section~\ref{sec:jl} states and explains that
+guarantee. Section~\ref{sec:advantages} lays out why this approach
+is attractive relative to a data-dependent alternative such as PCA.
+Section~\ref{sec:constructions} walks through the three constructions
+used in practice. Section~\ref{sec:usecases} surveys where random
+projections show up in real systems, closing with
+Section~\ref{sec:turbovec}'s account of \code{TurboVec}. The last three
+sections leave pure random drawing behind: Section~\ref{sec:optimization}
+learns the matrix by optimization, Section~\ref{sec:rff} carries the
+recipe to kernel machines through random Fourier features, and
+Section~\ref{sec:deep} extends it to deep neural networks.
+Section~\ref{sec:benchmark} then benchmarks every method on four real,
+high-dimensional datasets. Small experiments throughout, in the accompanying code,
+check each claim as it is made.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=16mm]
+  \node[rpbox] (X) {Data $X$\\ $n \times d$};
+  \node[rpbox, right=34mm of X] (Z) {Sketch $Z$\\ $n \times k$};
+  \draw[rparrow] (X) -- node[above, font=\footnotesize]{$Z = X R^\top$}
+                          node[below, font=\footnotesize]{$R \in \mathbb R^{k \times d}$, $k \ll d$} (Z);
+  \node[below=9mm of X, font=\footnotesize, align=center] (l) {$x_i$ in dimension $d$};
+  \node[below=9mm of Z, font=\footnotesize, align=center] (r) {$z_i = R x_i$ in dimension $k$};
+  \coordinate (mid) at ($(X)!0.5!(Z)$);
+  \node[below=20mm of mid, font=\footnotesize, align=center, text width=0.86\linewidth]
+    {\textbf{Guarantee (JL lemma).} for a well-chosen $R$ and $k = O(\log n / \varepsilon^2)$,
+     $\;(1-\varepsilon)\lVert x_i - x_j\rVert^2 \le \lVert z_i - z_j\rVert^2 \le (1+\varepsilon)\lVert x_i - x_j\rVert^2$
+     for \emph{every} pair, with high probability; and $R$ never looks at the data.};
+\end{tikzpicture}
+\caption{A random projection replaces each point of $\mathbb R^d$ with a sketch of dimension
+$k \ll d$ through a single random matrix $R$, approximately preserving pairwise distances.}
+\label{fig:concept}
+\end{figure}
+
+\section{The Johnson-Lindenstrauss Lemma}
+\label{sec:jl}
+
+\textbf{Statement.} Fix $n$ points $x_1, \dots, x_n \in \mathbb R^d$ and
+a distortion parameter $\varepsilon \in (0, 1)$. There exists a linear
+map $f: \mathbb R^d \to \mathbb R^k$, with
+\begin{equation}
+k = O\!\left(\frac{\log n}{\varepsilon^2}\right),
+\end{equation}
+such that, for every pair $i, j$,
+\begin{equation}
+(1 - \varepsilon)\, \lVert x_i - x_j \rVert^2 \;\le\; \lVert f(x_i) - f(x_j) \rVert^2 \;\le\; (1 + \varepsilon)\, \lVert x_i - x_j \rVert^2.
+\end{equation}
+This is the form Johnson and Lindenstrauss proved as a step inside a
+paper about extending Lipschitz maps into Hilbert space
+\citep{johnsonlindenstrauss1984}; the target dimension bound depends
+only on $n$ and $\varepsilon$, never on $d$, which is the entire
+point: however large the ambient dimension, $O(\log n / \varepsilon^2)$
+target dimensions suffice.
+
+\textbf{Why a random map works.} The original proof is a projection
+onto a uniformly random $k$-dimensional subspace. A construction that
+is both easier to reason about and the one every practical
+implementation actually uses draws $R \in \mathbb R^{k \times d}$ with i.i.d.\ entries
+$R_{ij} \sim \mathcal N(0, 1/k)$ and sets $f(x) = Rx$. Fix a single
+difference vector $v = x_i - x_j$. Each coordinate of $Rv$ is a
+Gaussian with variance $\lVert v \rVert^2 / k$, so
+\begin{equation}
+\mathbb E\!\left[\lVert Rv \rVert^2\right] = \lVert v \rVert^2,
+\end{equation}
+an unbiased estimate of the true squared distance by construction: the
+$1/k$ normalization exists exactly to make this expectation come out
+right. What the Johnson-Lindenstrauss argument adds on top of this
+unbiasedness is a concentration bound: $\lVert Rv \rVert^2 / \lVert v
+\rVert^2$ is (up to scaling) a chi-squared random variable with $k$
+degrees of freedom. A standard chi-squared tail bound gives
+\begin{equation}
+\Pr\!\left[\, \big|\, \lVert Rv \rVert^2 - \lVert v \rVert^2 \,\big| > \varepsilon \lVert v \rVert^2 \,\right] \le 2\exp\!\left(-c\, k\, \varepsilon^2\right)
+\end{equation}
+for an absolute constant $c > 0$. A single pair therefore fails with
+exponentially small probability in $k$. There are $\binom{n}{2} < n^2$
+pairs, so a union bound over all of them fails with probability at most
+$2n^2 \exp(-ck\varepsilon^2)$; choosing $k = O(\log n / \varepsilon^2)$
+with a large enough constant drives that bound below any fixed
+$\delta > 0$. Dasgupta and Gupta give a self-contained version of this
+Gaussian argument, without appealing to the original subspace-projection
+proof at all \citep{dasguptagupta2003}. Two features of this argument
+are worth stating plainly, because Section~\ref{sec:advantages} builds
+directly on them: $R$ never depends on $x_1, \dots, x_n$, only on $k$
+and $d$; the failure-probability bound holds simultaneously over
+every pair, not merely on average.
+
+\textbf{A worked example.} scikit-learn's
+\code{johnson\_lindenstrauss\_min\_dim} helper implements this same
+$O(\log n/\varepsilon^2)$ formula with an explicit constant; for
+$n = 10^6$ points it returns $k=663$ target dimensions at
+$\varepsilon=0.5$, $k=11{,}841$ at $\varepsilon=0.1$, and
+$k=1{,}112{,}658$ at $\varepsilon=0.01$
+\citep{sklearnrandomprojection}. The dimension needed grows with
+$1/\varepsilon^2$, not $1/\varepsilon$: demanding ten times less
+distortion costs roughly a hundred times more target dimensions, while
+the million-point input size never appears outside a single
+logarithm.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}c c c@{}}
+\toprule
+Distortion $\varepsilon$ & Target dimension $k$ & Factor vs.\ $\varepsilon = 0.5$ \\
+\midrule
+$0.5$  & $663$        & $\times 1$    \\
+$0.1$  & $11\,841$    & $\times 18$   \\
+$0.01$ & $1\,112\,658$ & $\times 1\,678$ \\
+\bottomrule
+\end{tabular}
+\caption{Target dimension $k$ returned by scikit-learn's
+\code{johnson\_lindenstrauss\_min\_dim} for $n = 10^6$ points
+\citep{sklearnrandomprojection}. The $1/\varepsilon^2$ growth is visible: dividing $\varepsilon$
+by $10$ multiplies $k$ by about $100$, while the number of points $n$ enters only through a
+logarithm.}
+\label{tab:mindim}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{jl_concentration_bioresponse.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{jl_concentration_gina.pdf}\\[2mm]
+\includegraphics[width=0.49\linewidth]{jl_concentration_christine.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{jl_concentration_newsgroups.pdf}
+\caption{The concentration bound made visible, on each of the four datasets. For a random Gaussian
+projection of a standardized subsample, every pairwise ratio $\lVert Rv\rVert^2/\lVert v\rVert^2$ has
+mean $1$; the histogram of that ratio minus $1$ is wide and heavy-tailed at small $k$ and collapses
+into a sharp spike at $0$ as $k$ grows (its standard deviation halves each time $k$ quadruples, the
+$1/\sqrt k$ law, and it is the same on every dataset because the spread is a property of the
+projection, not the data). This is exactly the statement that distances are preserved with high
+probability. Data: \code{jl\_concentration.py}.}
+\label{fig:concentration}
+\end{figure}
+
+\section{Why Random Projections: Main Advantages}
+\label{sec:advantages}
+
+\textbf{Computational efficiency relative to PCA and the SVD.}
+Principal Component Analysis finds the $k$-dimensional subspace that
+best preserves \emph{variance}, an objective that PCA computes exactly
+via an eigendecomposition of the $d \times d$ covariance matrix or,
+equivalently, a truncated SVD of the $n \times d$ data matrix, at a
+cost of $O(nd\min(n,d))$ for a naive dense solver, or $O(ndk)$ for the
+best randomized or iterative SVD solvers targeting only the top $k$
+components. A random projection applies a single matrix multiply
+instead, $O(ndk)$ for a dense $R$, dropping to $O(nd\log d)$ per the
+Fast Johnson-Lindenstrauss Transform of Section~\ref{sec:fjlt}; there
+is no eigendecomposition, no iterative solver, and no convergence
+criterion to tune anywhere in the pipeline.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}l c c c@{}}
+\toprule
+Method & Looks at the data? & Cost ($n$ points, target $k$) & Decomposition? \\
+\midrule
+PCA / truncated SVD        & yes & $O(ndk)$ to $O(nd\min(n,d))$ & eigen / SVD \\
+Dense Gaussian projection  & no  & $O(ndk)$                      & none \\
+Sparse projection (Achlioptas) & no & $\sim O(ndk)/3$ (two-thirds zeros) & none \\
+Fast JL transform (FJLT)   & no  & $O(nd\log d)$                 & none \\
+\bottomrule
+\end{tabular}
+\caption{Cost of dimensionality reduction. PCA pays for a decomposition and a full pass over the
+data; random projections reduce to a data-oblivious matrix multiply, with the FJLT
+(Section~\ref{sec:fjlt}) lowering the per-vector cost further from $O(dk)$ to $O(d\log d)$.}
+\label{tab:cost}
+\end{table}
+
+\textbf{Data-oblivious construction.} $R$ is built from $k$ and $d$
+alone, exactly the property the concentration argument in
+Section~\ref{sec:jl} relies on. PCA must first read the entire dataset
+to estimate its covariance structure before it can decide which
+directions to keep. A random projection matrix can be generated,
+stored, and even shipped to a downstream system before a single data
+point exists, which matters directly in two settings: streaming, where
+points arrive one at a time and a data-dependent basis would have to
+be recomputed as the stream evolves; and distributed computation,
+where every worker can independently regenerate the identical $R$
+from a shared random seed rather than transmitting a learned basis.
+
+\textbf{Simplicity of implementation.} The entire construction reduces
+to sampling a matrix from a fixed, explicit distribution and
+performing ordinary matrix multiplication, a few lines of code against
+a standard linear-algebra library, with none of PCA's numerical
+subtleties around centering the data, choosing a solver, or handling
+rank-deficient covariance matrices. Both constructions from
+Section~\ref{sec:constructions} already ship as ready-made
+transformers, \code{GaussianRandomProjection} and
+\code{SparseRandomProjection}, in scikit-learn, one of the most widely
+used machine-learning libraries in Python
+\citep{sklearnrandomprojection}.
+
+\textbf{Strong, distribution-free theoretical guarantees.} The
+Johnson-Lindenstrauss bound of Section~\ref{sec:jl} holds for
+\emph{any} finite point set, with no assumption about the data's
+distribution, its intrinsic dimensionality, or how well it is
+approximated by a low-rank subspace. PCA's optimality guarantee, by
+contrast, is about preserving variance under an implicit assumption
+that most of the signal really does concentrate in a few directions;
+if the data instead spreads its structure evenly across many
+directions, a $k$-dimensional PCA subspace can distort pairwise
+distances far more than a random projection at the same target
+dimension.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{rp_vs_pca_bioresponse.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{rp_vs_pca_gina.pdf}\\[2mm]
+\includegraphics[width=0.49\linewidth]{rp_vs_pca_christine.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{rp_vs_pca_newsgroups.pdf}
+\caption{Which of PCA and a random projection preserves \emph{distances} better depends on the data,
+shown here on all four datasets (median relative distortion of the pairwise distances against the
+target dimension $k$, log $x$). The random projection is the same on every set, unbiased at every
+scale: its distortion follows the $1/\sqrt k$ law and is essentially dataset-independent. PCA is
+different: by keeping only the top-$k$ variance directions it \emph{shrinks} distances at small $k$,
+distorting them more than the random projection, and only once $k$ is large enough to capture the
+dataset's spectrum does its distortion fall below the projection's and toward zero. Where that
+crossover happens exposes each dataset's effective rank: early on the more concentrated Bioresponse,
+late on the spread-spectrum text of 20~Newsgroups, which PCA distorts by $0.89$ at $k=8$ while the
+projection sits at $0.17$. Data: \code{rp\_vs\_pca.py}.}
+\label{fig:rp-pca}
+\end{figure}
+
+\textbf{A strong preprocessing step.} Because pairwise distances
+survive projection almost unchanged, an algorithm that consumes only
+those distances, nearest-neighbor search, many clustering algorithms,
+and kernel methods built on a distance or inner product, can run directly
+on the $k$-dimensional sketch instead of the original $d$-dimensional
+data with a controlled, quantified loss in accuracy. This is the
+mechanism behind the use cases surveyed in Section~\ref{sec:usecases}.
+
+\section{Construction Choices}
+\label{sec:constructions}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}l l c l@{}}
+\toprule
+Construction & Law of one entry & Nonzero fraction & Cost per vector \\
+\midrule
+Dense Gaussian & $\mathcal N(0, 1/k)$ & $1$ & $O(dk)$ \\
+Signs ($s{=}1$) & $\pm 1/\sqrt k$ equiprobable & $1$ & $O(dk)$ \\
+Achlioptas ($s{=}3$) & $\pm\sqrt{3/k}$ (prob.\ $\tfrac16$), $0$ (prob.\ $\tfrac23$) & $1/3$ & $\sim O(dk)/3$ \\
+Li--Hastie--Church & $\pm\sqrt{s/k}$ (prob.\ $\tfrac{1}{2s}$), $0$ otherwise & $1/s \le 1/\sqrt d$ & $O(dk/s)$ \\
+FJLT ($PHD$) & Hadamard $+$ sparse draw & structured & $O(d\log d)$ \\
+\bottomrule
+\end{tabular}
+\caption{The three construction families (Section~\ref{sec:constructions}), from dense to
+structured. All keep the same $(1\pm\varepsilon)$ guarantee at the same target dimension
+$k = O(\log n/\varepsilon^2)$: the proof only asks the entries to have zero mean, unit variance,
+and a bounded fourth moment.}
+\label{tab:constructions}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{constructions_bioresponse.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{constructions_gina.pdf}\\[2mm]
+\includegraphics[width=0.49\linewidth]{constructions_christine.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{constructions_newsgroups.pdf}
+\caption{The claim of Table~\ref{tab:constructions}, checked on real data. On a standardized
+subsample of each of the four datasets, the relative distortion of the pairwise squared distances
+is measured for each construction as the target dimension $k$ grows. Each box shows the distribution
+of that distortion over sampled pairs (median, quartiles, Tukey whiskers, outliers) on a logarithmic
+axis. At every $k$, on every dataset, the three boxes, dense Gaussian, sparse Achlioptas ($s=3$),
+and plain sign ($s=1$), sit on top of one another, and all shrink like $1/\sqrt k$: the far cheaper
+sparse and sign matrices are no worse than the dense one. Data: \code{constructions\_compare.py}.}
+\label{fig:constructions}
+\end{figure}
+
+\subsection{Dense Gaussian random matrices}
+\label{sec:gaussian}
+
+The construction already introduced in Section~\ref{sec:jl},
+$R_{ij} \sim \mathcal N(0, 1/k)$ i.i.d., is the reference construction
+against which every other one is judged: it is the version the
+tightest known concentration constants are proved for and the
+simplest to reason about. Its drawback is computational: every entry
+of $R$ is a dense floating-point draw. Applying $R$ to a single
+vector costs $O(dk)$ multiply-adds, the same cost repeated for
+every one of the $n$ input points.
+
+\subsection{Sparse random projections: Achlioptas's construction}
+\label{sec:sparse}
+
+Achlioptas showed that the dense Gaussian entries can be replaced by a
+much sparser, integer-valued distribution without weakening the
+Johnson-Lindenstrauss guarantee \citep{achlioptas2003}. The simplest
+version of his construction draws each entry independently as
+\begin{equation}
+R_{ij} = \sqrt{3}\times
+\begin{cases}
++1 & \text{with probability } 1/6 \\
+0 & \text{with probability } 2/3 \\
+-1 & \text{with probability } 1/6
+\end{cases}
+\end{equation}
+Two-thirds of the entries are exactly zero, so a sparse matrix
+representation applies $R$ in roughly one third the time and memory a
+dense Gaussian $R$ would need. Every nonzero multiply is also by
+$\pm\sqrt 3$ rather than an arbitrary floating-point value, cheaper to
+compute and to store. Achlioptas proves this preserves the same
+$(1 \pm \varepsilon)$ guarantee at the same target dimension
+$k = O(\log n / \varepsilon^2)$, because the proof only needs the
+entries to have zero mean, unit variance, and bounded fourth moment,
+properties this discrete distribution satisfies exactly as well as the
+Gaussian does. The name \emph{database-friendly} in the paper's own
+title reflects the motivating use case directly: a sparse integer
+matrix is cheap to generate, store, and apply inside a database
+system with no floating-point random-number generator on the critical
+path.
+
+Achlioptas's original paper in fact covers a whole family indexed by
+$s$: $s=1$ recovers the plain dense sign matrix, every entry
+$\pm 1/\sqrt k$ drawn independently with equal probability and no
+zero entries at all, the most elementary construction, the one several
+introductory courses use for the simplest possible proof of the
+Johnson-Lindenstrauss bound, via Hoeffding's inequality on the
+moment-generating function rather than the chi-squared tail bound of
+Section~\ref{sec:jl} \citep{cs4786lecnotes}; $s=3$ recovers the sparse
+construction described above. Li, Hastie, and Church push the family
+the other way, replacing Achlioptas's fixed $s=3$ with a tunable
+parameter: each entry is $\pm\sqrt{s/k}$ with probability $1/(2s)$
+each and $0$ with probability $1 - 1/s$, and they show the
+Johnson-Lindenstrauss guarantee survives even at $s$ as large as
+$\sqrt d$, leaving only a $1/\sqrt d$ fraction of entries nonzero
+\citep{lihastiechurch2006}. scikit-learn's \code{SparseRandomProjection}
+implements this generalized construction directly, with
+$s = 1/\text{density}$ and a default density of $1/\sqrt d$ taken from
+their recommendation \citep{sklearnrandomprojection}.
+
+\subsection{The Fast Johnson-Lindenstrauss Transform}
+\label{sec:fjlt}
+
+Ailon and Chazelle attack a different cost: applying a dense or sparse
+random $R$ to a \emph{single} $d$-dimensional vector still costs
+$\Omega(dk)$ in the constructions above, no matter how sparse $R$ is
+made, once $k$ is not small relative to $d$
+\citep{ailonchazelle2006,ailonchazelle2009}. Their Fast
+Johnson-Lindenstrauss Transform (FJLT) factors the projection into
+three structured steps instead of one dense multiply,
+\begin{equation}
+f(x) = P H D\, x,
+\end{equation}
+where $D$ is a diagonal matrix of independent random $\pm 1$ signs, $H$
+is the (fixed, not random) Walsh-Hadamard transform, applicable in
+$O(d \log d)$ time via a fast-transform algorithm structurally the
+same as the FFT, and $P$ is a sparse random projection matrix in the
+style of Section~\ref{sec:sparse}, applied only after $HD$ has already
+randomized the sign and spread the input vector's mass evenly across
+coordinates. That preconditioning step is the key idea: a vector with
+one or two large coordinates and the rest near zero would defeat a
+naive sparse sampling of $P$ applied directly, since a sparse $P$
+could simply miss the vector's large coordinates; $HD$ makes that
+failure mode exponentially unlikely by spreading any input vector's
+energy near-uniformly across all $d$ coordinates before sparse
+sampling ever touches it. The resulting time to project one vector is
+$O(d \log d + k^{O(1)})$, an asymptotic improvement over the
+$O(dk)$ that both Section~\ref{sec:gaussian} and
+Section~\ref{sec:sparse} require whenever $k$ is not tiny relative to
+$d$.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=13mm]
+  \node[rpop] (x) {$x$};
+  \node[rpbox, right=of x] (D) {$D$\\[-1pt]{\footnotesize $\pm1$ signs}};
+  \node[rpbox, right=of D] (H) {$H$\\[-1pt]{\footnotesize Hadamard}};
+  \node[rpbox, right=of H] (P) {$P$\\[-1pt]{\footnotesize sparse}};
+  \node[rpop, right=of P] (y) {$f(x)$};
+  \draw[rparrow] (x) -- (D);
+  \draw[rparrow] (D) -- (H);
+  \draw[rparrow] (H) -- (P);
+  \draw[rparrow] (P) -- (y);
+  \node[below=7mm of D, font=\footnotesize, align=center, text width=24mm] {randomize\\ the signs};
+  \node[below=7mm of H, font=\footnotesize, align=center, text width=26mm] {spread the energy\\ $O(d\log d)$};
+  \node[below=7mm of P, font=\footnotesize, align=center, text width=24mm] {sample\\ $k$ outputs};
+\end{tikzpicture}
+\caption{The Fast Johnson-Lindenstrauss Transform factors the projection as $f(x) = P H D\,x$
+(Section~\ref{sec:fjlt}). The $HD$ preconditioning spreads the vector's energy uniformly before
+the sparse sampling $P$, giving an $O(d\log d)$ per-vector cost instead of $O(dk)$.}
+\label{fig:fjlt}
+\end{figure}
+
+\section{Typical Use Cases}
+\label{sec:usecases}
+
+\textbf{Approximate nearest-neighbor search.} The problem states in one
+sentence: we hold $n$ points and, for a given query point, we want the
+one in the database closest to it. The naive solution scans all $n$
+points and computes all $n$ distances; in dimension $d$ each distance
+costs on the order of $d$ operations, so one query costs about $n\,d$
+operations. For a million points ($n = 10^6$) in dimension one thousand
+($d = 10^3$) that is a billion operations per query, prohibitive as soon
+as the queries pile up.
+
+One hopes to escape with an index structure, a $k$-dimensional tree
+(\emph{kd-tree}) for instance, which prunes whole regions of space
+without visiting them. Such structures hold in low dimension and
+collapse as $d$ grows, the curse of dimensionality applied to search: in
+high dimension distances concentrate, the nearest and the farthest
+neighbor end up almost equidistant, pruning cuts nothing, and the tree
+visits nearly all $n$ points in practice, with no real gain over the
+exhaustive scan.
+
+Random projection attacks the cost from the other end. We project all
+$n$ points and the query once, into $k = O(\log n / \varepsilon^2)$
+dimensions, without ever looking at the data, and the guarantee of
+Section~\ref{sec:jl} keeps every distance to within $(1 \pm
+\varepsilon)$. Two gains follow. Each distance now costs $k$ operations
+instead of $d$: for the million points above, $k$ is a few hundred where
+$d$ was thousands. Above all, we can build on the sketch a
+locality-sensitive hash (LSH), a family of hash functions designed so
+that two nearby points land in the same bucket with high probability and
+two distant points in different buckets. A query then compares only
+against one bucket, a small subset, instead of all $n$ points, and its
+cost drops from linear in $n$ to sublinear. The simplest hash functions
+of this family are themselves random projections followed by rounding, a
+random direction drawn and the line cut into slabs.
+
+The price is in the word \emph{approximate}: the answer is not
+guaranteed exact, only correct to within the distortion $\varepsilon$
+that the lemma bounds. For most downstream uses, a neighbor good to a
+few percent rather than the exact one trades very favorably against the
+order of magnitude saved in compute time and memory.
+
+\textbf{A deployed example: hashing over deep representations.} The Deep
+$k$-Nearest Neighbors method (DkNN) of Papernot and McDaniel puts this exact
+machinery to work inside a trained deep neural network \citep{dknn2018}. A deep
+network turns each input, layer by layer, into a representation, a long vector of
+neuron activations; the guarantee we return to in Section~\ref{sec:deep} is that
+those representations keep the geometry of the data, so similar inputs land close
+together. DkNN reads off the representation of a test input at each layer and
+looks up, in the training set, the $k$ training points whose representation at
+that layer is closest, then inspects their labels. When the neighbors agree with
+the network's own prediction, the prediction rests on real support in the
+training data; when they disagree, the input is flagged as unsupported, which is
+what an adversarial example, a tiny perturbation crafted to fool the network,
+looks like from the inside. The obstacle is scale: these representations are
+large, tens of thousands of activations in the first layers, and the training set
+is large too, so an exact nearest-neighbor scan would cost the very $O(nd)$ per
+query this section opened with. DkNN avoids it with locality-sensitive hashing,
+the same draw-a-direction-and-round idea from just above: it builds LSH tables in
+which near-identical representations collide, and a query only reads the colliding
+bucket. Confidence and a measure of robustness then fall out of the neighbors,
+computed at the speed random projections buy. It is the whole chain in one place,
+a deep distance-preserving map (Section~\ref{sec:deep}) searched by
+random-projection hashing.
+
+\textbf{Preprocessing for clustering.} Algorithms such as $k$-means
+depend on pairwise or point-to-centroid Euclidean distances alone,
+exactly the quantity the Johnson-Lindenstrauss guarantee bounds; a
+random projection to $k = O(\log n / \varepsilon^2)$ dimensions lets
+clustering run on data with far fewer coordinates while keeping the
+resulting cluster assignments close to what the full-dimensional data
+would have produced.
+
+\textbf{Large-scale machine learning.} Feature hashing, a random-sign
+random projection applied directly to sparse, extremely
+high-dimensional feature vectors, for instance a bag-of-words
+representation with a vocabulary in the millions, is the standard way
+large-scale linear models keep a fixed, bounded feature dimension
+regardless of how large the underlying vocabulary grows.
+
+\textbf{Compressed sensing and streaming.} A random projection is
+also a randomized linear sketch in the sense compressed sensing and
+streaming-algorithm theory use the term: a small sketch computed
+incrementally, one point or one update at a time, that still supports
+an accurate reconstruction or an accurate distance estimate at the
+end, without ever storing the full-dimensional stream.
+
+\textbf{Preprocessing for vector databases and embedding search.}
+Modern embedding-based retrieval systems store millions to billions
+of high-dimensional vectors and answer nearest-neighbor or
+approximate top-$k$ queries against them; random projection, whether
+applied on its own to reduce $d$ before indexing or combined with a
+downstream quantization scheme that further compresses each
+coordinate, is a standard building block in that pipeline, the
+context Section~\ref{sec:turbovec} discusses concretely.
+
+\textbf{Random quantum circuits as projectors.} The guarantee is not
+tied to how the random matrix gets generated, only to its statistics,
+a point Kumaran, Sajjan, Oh, and Kais make concrete by replacing the
+random matrix altogether: they show that local random quantum
+circuits, shallow enough to form an approximate unitary 2-design,
+reproduce the same $k = O(\log n/\varepsilon^2)$
+Johnson-Lindenstrauss bound, then benchmark the resulting quantum
+random projections against the classical subsampled randomized
+Hadamard transform, a construction essentially the same as the $PHD$
+factorization of Section~\ref{sec:fjlt}, on MNIST and CIFAR-100,
+finding accuracy close to a full PCA at a fraction of its cost
+\citep{kumaransajjan2024}.
+
+\section{TurboVec and Random Projections}
+\label{sec:turbovec}
+
+A direct web search resolves what \code{TurboVec} actually is,
+unambiguously: it is a real, verifiable open-source software project,
+not a paper. It is a vector
+index written in Rust with Python bindings, authored by Ryan Codrai
+and published on GitHub under the MIT license
+\citep{turbovec2026}. Its own repository description states plainly
+what it does: it compresses a corpus of vectors that would occupy 31~GB
+as raw \code{float32} down to roughly 4~GB, while searching the
+compressed representation faster than FAISS on the hardware the
+author benchmarked.
+
+\textbf{The algorithm it builds on.} \code{TurboVec} is an
+implementation of TurboQuant, a vector-quantization algorithm from
+Google Research, published as a conference paper at ICLR 2026 and
+posted earlier to arXiv \citep{turboquant2025}. TurboQuant is
+data-oblivious in exactly the sense Section~\ref{sec:advantages}
+describes for random projections: it requires no training phase and
+no codebook fitted to the specific dataset, so new vectors can be
+inserted at any time without retraining, unlike classical product
+quantization. Mechanically, TurboQuant first normalizes and applies a
+random rotation to each input vector; because a random rotation is
+measure-preserving, it forces every coordinate of the rotated vector
+toward the same, known, concentrated distribution regardless of what
+distribution the original, unrotated data happened to follow, which is
+what then lets a single precomputed Lloyd-Max scalar quantizer, fixed
+in advance rather than fitted to the data, quantize every coordinate
+near-optimally.
+
+\textbf{Where the Johnson-Lindenstrauss connection is explicit rather
+than merely thematic.} A random rotation by itself is not a
+dimension-reducing random projection in the Section~\ref{sec:jl}
+sense: it maps $\mathbb R^d$ to $\mathbb R^d$, preserving every norm
+and distance exactly rather than approximately. Its role in
+TurboQuant is to reshape the coordinate distribution before
+quantization, not to shrink the number of coordinates. TurboQuant's
+inner-product estimation stage, though, uses an actual, dimension-
+reducing Johnson-Lindenstrauss transform: to estimate inner products
+rather than the mean-squared error TurboQuant's base scalar quantizer
+targets, TurboQuant combines its MSE-optimal quantizer with a
+one-bit \emph{Quantized Johnson-Lindenstrauss} (QJL) transform applied
+to the residual left over after scalar quantization, a technique
+TurboQuant's own related-work builds on rather than reinvents. That
+is a direct, verified link between \code{TurboVec}'s underlying
+algorithm and the Johnson-Lindenstrauss theory we develop in
+Section~\ref{sec:jl}, not a resemblance we have drawn ourselves:
+a random projection is used, explicitly, on the residual vectors
+inside TurboQuant's own published method.
+
+\section{Optimization-Based Johnson-Lindenstrauss Embeddings}
+\label{sec:optimization}
+
+Every construction in Section~\ref{sec:constructions} draws $R$ at
+random and never looks at $x_1, \dots, x_n$ at all, which is exactly
+what buys the guarantee of Section~\ref{sec:jl}: it holds for every
+dataset, worst case, so it cannot exploit whatever structure a
+specific dataset happens to have. Tsikouras, Caramanis, and Tzamos ask
+the natural next question: could optimizing directly against the
+data, rather than sampling blindly, produce a projection with lower
+distortion while still keeping the Johnson-Lindenstrauss guarantee
+\citep{tsikouras2024}?
+
+\textbf{Why the obvious approach fails.} The natural objective is the
+maximum distortion over the dataset, $h(A) = \max_{x_1,\dots,x_n}
+\left| \|Ax\|_2^2 - 1 \right|$, for unit-norm points and a candidate
+matrix $A \in \mathbb R^{k \times d}$. Minimizing $h$ directly over
+the space of matrices $A$, by gradient descent or any first- or
+second-order method, is not a fix: the authors construct explicit
+datasets where this landscape has strict local minima with distortion
+$\Omega(1)$, stuck there regardless of how large $k$ grows, even
+though a distortion of order $\sqrt{\log n/k}$, matching
+Section~\ref{sec:jl}, is reachable elsewhere in that same space of
+matrices.
+
+\textbf{The fix: optimize over distributions, not matrices.} Rather
+than search over matrices directly, the authors search over Gaussian
+\emph{samplers} of matrices, pairs $(M, \sigma^2)$ where
+$A \sim N(M, \sigma^2)$, a space one dimension larger than the space
+of matrices. The standard construction of Section~\ref{sec:gaussian}
+is already a point in this space, at $M = 0$, $\sigma^2 = 1$; the goal
+becomes finding a path from that starting sampler to a zero-variance
+sampler, a single deterministic matrix $M$, without ever letting the
+expected distortion get worse along the way. Minimizing a regularized
+objective, the probability that a sample from $(M, \sigma^2)$
+violates the distortion bound, plus a penalty $\sigma^2/2$ that pushes
+toward zero variance, with a second-order descent method that takes a
+gradient step when the gradient is large and a negative-curvature
+step when the Hessian has a sufficiently negative eigenvalue,
+provably reaches, in $\text{poly}(n, k, d)$ steps, a deterministic
+matrix $M$ satisfying the Johnson-Lindenstrauss guarantee with
+distortion $O(\varepsilon)$. The authors liken this gradual
+variance reduction to diffusion models, which start from noise and lower
+its variance step by step until a clean sample remains.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>={Stealth[length=2.2mm]}]
+  \draw[->, thick] (0,0) -- (10.6,0) node[right, font=\small] {$M$ (matrices)};
+  \draw[->, thick] (0,0) -- (0,3.9) node[above, font=\small] {$\sigma^2$};
+  % start point (top-left), label one line above, clear of the curve
+  \fill[blue!60!black] (0.7,2.9) circle (2.4pt);
+  \node[anchor=west, font=\footnotesize] at (0.95,3.45)
+    {$(M{=}0,\ \sigma^2{=}1)$: standard Gaussian};
+  % end point (bottom-right), label to the RIGHT of the dot, off the curve and above the axis
+  \fill[blue!60!black] (6.6,0) circle (2.4pt);
+  \node[anchor=west, font=\footnotesize, align=left] at (6.95,0.55)
+    {$(M^\star,\ \sigma^2{=}0)$:\\ deterministic matrix};
+  % descent path
+  \draw[rparrow, blue!55!black] (0.78,2.82) .. controls (2.6,2.3) and (5.0,1.3) .. (6.55,0.12);
+  % process note in the lower-left triangle, below the curve
+  \node[font=\footnotesize, text=black!70, align=center] at (2.0,1.15)
+    {expected distortion\\ never increases};
+\end{tikzpicture}
+\caption{One optimizes not the matrix but the Gaussian sampler $(M,\sigma^2)$ that draws it
+(Section~\ref{sec:optimization}). An objective regularized by $\sigma^2/2$ drives the sampler from
+the standard Gaussian toward zero variance (a single deterministic matrix $M^\star$) without
+ever letting the expected distortion get worse.}
+\label{fig:distributions}
+\end{figure}
+
+\textbf{A concrete result.} On each of the four datasets (a
+unit-normalized subsample of $n=100$ points projected to $k=32$),
+running this optimization with the standard Adam optimizer for $3000$
+iterations drives the squared-norm distortion down to between about
+$0.07$ and $0.14$, $\|Mx\|_2^2 \approx 1$ for the learned $M$, against
+an average distortion near $0.73$ and even a minimum distortion of
+about $0.40$ across $1000$ independent draws of the random Gaussian
+construction of Section~\ref{sec:gaussian}. The learned matrix still
+carries the same worst-case Johnson-Lindenstrauss guarantee as the
+random one; on every dataset, it also does markedly better in practice.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{optimized_jl_distortion.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{optimized_jl_variance.pdf}
+\caption{Optimization dynamics on the four datasets ($n{=}100$, $k{=}32$, $3000$ Adam iterations,
+one line per dataset, log $y$). Left, the maximum distortion collapses from $\sim1$ toward $\sim0.1$
+on every dataset; right, the sampler variance $\sigma^2$ decays toward $0$, making the sampler
+deterministic. Data: \code{optimized\_jl.py}.}
+\label{fig:optim-dyn}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}l c c c c@{}}
+\toprule
+Max squared-norm distortion ($k=32$) & Bioresponse & Gina & Christine & 20~Newsgroups \\
+\midrule
+Learned ($M^\star$)            & $0.07$ & $0.14$ & $0.14$ & $0.09$ \\
+Random Gaussian (average)      & $0.72$ & $0.73$ & $0.73$ & $0.74$ \\
+Random Gaussian (minimum)      & $0.40$ & $0.43$ & $0.44$ & $0.45$ \\
+\bottomrule
+\end{tabular}
+\caption{The learned matrix beats the \emph{average} random draw and even the \emph{minimum} over
+$1000$ trials on every dataset, while keeping the same worst-case guarantee.}
+\label{tab:learned-vs-random}
+\end{table}
+
+\textbf{Optimizing for the quantity you measure.} The objective above targets the
+norms of the points, which is what the worst-case bound controls. When the pairwise
+distances themselves are what matter, one optimizes the projection for them directly,
+minimizing the relative distortion of the pairwise distances rather than of the point
+norms. The next figures compare, on each of the four datasets, such a
+distance-optimized learned map against a plain random Gaussian projection at the same
+$k = 32$.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.24\linewidth]{distance_matrix_before_bioresponse.pdf}\hfill
+\includegraphics[width=0.24\linewidth]{distance_matrix_before_gina.pdf}\hfill
+\includegraphics[width=0.24\linewidth]{distance_matrix_before_christine.pdf}\hfill
+\includegraphics[width=0.24\linewidth]{distance_matrix_before_newsgroups.pdf}\\[1mm]
+\includegraphics[width=0.24\linewidth]{distance_matrix_after_bioresponse.pdf}\hfill
+\includegraphics[width=0.24\linewidth]{distance_matrix_after_gina.pdf}\hfill
+\includegraphics[width=0.24\linewidth]{distance_matrix_after_christine.pdf}\hfill
+\includegraphics[width=0.24\linewidth]{distance_matrix_after_newsgroups.pdf}
+\caption{The pairwise distances read as a matrix, rows and columns seriated by clustering so that
+nearby points form light diagonal blocks. The top row is the ambient distance matrix (``before'')
+of each dataset; the bottom row is the one induced by the distance-optimized learned projection to
+$k = 32$ (``after''), aligned by column. Each after matrix reproduces the before one above it
+closely: the block structure and the overall pattern survive the compression. Data: \code{distance\_matrix\_comparison.py}.}
+\label{fig:distance-matrix}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{distance_before_after_bioresponse.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{distance_before_after_gina.pdf}\\[2mm]
+\includegraphics[width=0.49\linewidth]{distance_before_after_christine.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{distance_before_after_newsgroups.pdf}
+\caption{The same comparison read cell by cell: each point is a pair, its ambient distance
+($x$-axis) against the projected one ($y$-axis), for the distance-optimized learned map (orange) and
+a plain random Gaussian projection (blue) at the same $k = 32$. On real data both are essentially
+unbiased in the mean, but the learned map is far \emph{tighter} around the diagonal, while the
+random projection is a wider, noisier cloud. Optimizing the projection for the very distances it
+will be judged on buys that lower spread. Data: \code{distance\_matrix\_comparison.py}.}
+\label{fig:distance-before-after}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}l c c c c@{}}
+\toprule
+Learned map ($k=32$) & Bioresponse & Gina & Christine & 20~Newsgroups \\
+\midrule
+Distance correlation (before vs after) & $0.996$ & $0.942$ & $0.872$ & $0.918$ \\
+Relative error of the distance matrix  & $0.034$ & $0.055$ & $0.067$ & $0.093$ \\
+\bottomrule
+\end{tabular}
+\caption{How well the distance-optimized learned projection to $k=32$ preserves the pairwise
+distance matrix of each dataset (Figure~\ref{fig:distance-matrix}): a high correlation and a small
+relative error, tighter than an unoptimized random projection at the same $k$.}
+\label{tab:distance-regime}
+\end{table}
+
+This is recent work, published at NeurIPS in 2024, and the authors
+are explicit that, to their knowledge, no prior optimization-based
+algorithm had been shown to satisfy the Johnson-Lindenstrauss
+guarantee at all, only derandomization techniques built on discrete
+search or pseudorandom generators. Whether the approach scales past
+the moderate-sized setting reported here to the
+million-point regime of Section~\ref{sec:usecases} is not something we
+can assess here. For someone who wants a projection that is provably
+safe and tuned to a specific, fixed dataset rather than merely safe
+for every dataset, this optimization route, not a new sampling family
+but a different way of arriving at a matrix altogether, is the one to
+try.
+
+\section{Random Fourier Features: A Non-Euclidean, Kernel Extension}
+\label{sec:rff}
+
+Every construction so far approximates the Euclidean geometry of the
+data, distances or squared norms. Kernel machines, the Support Vector
+Machine chief among them, work with a different notion of similarity,
+one that need not correspond to any Euclidean distance at all. A
+kernel $k(x, y)$ computes an inner product $\langle \phi(x), \phi(y)
+\rangle$ in some feature space $\phi$ without ever constructing $\phi$
+explicitly, the \emph{kernel trick}: a positive-definite function of
+two points stands in for a dot product between their, possibly
+infinite-dimensional, lifted representations. The convenience comes
+at a cost: a kernel machine trained on $n$ points touches the full
+$n \times n$ Gram matrix $[k(x_i, x_j)]_{ij}$, an $O(n^2)$ storage and
+computation bill that random projection has so far had nothing to say
+about.
+
+\textbf{Bochner's theorem.} Rahimi and Recht close that gap for
+shift-invariant kernels, those of the form $k(x, y) = k(x - y)$, such
+as the Gaussian kernel $k(\Delta) = \exp(-\gamma \|\Delta\|^2)$
+\citep{rahimirecht2007}. Their starting point is a classical result
+from harmonic analysis: a continuous shift-invariant kernel is
+positive definite exactly when it is the Fourier transform of a
+nonnegative measure. Properly normalized, that measure is a
+probability distribution $p(\omega)$, and
+\begin{equation}
+k(x - y) = \mathbb E_{\omega \sim p}\left[ e^{i \omega' (x-y)} \right]
+= \mathbb E_{\omega \sim p}\left[\zeta_\omega(x) \zeta_\omega(y)^*\right],
+\end{equation}
+where $\zeta_\omega(x) = e^{i\omega' x}$; a single random frequency
+$\omega$, drawn from the kernel's own Fourier transform, already
+gives an unbiased estimator of the kernel value. Restricting to real
+cosines, $z_\omega(x) = \sqrt 2 \cos(\omega' x + b)$ with
+$b \sim \text{Uniform}(0, 2\pi)$, keeps the same unbiasedness,
+$\mathbb E[z_\omega(x) z_\omega(y)] = k(x-y)$, with a real-valued map.
+For the Gaussian kernel, $p(\omega)$ is itself Gaussian,
+$\omega \sim N(0, 2\gamma I)$: the Fourier transform of a Gaussian is
+a Gaussian, so drawing frequencies is exactly as cheap as drawing the
+projection matrices of Section~\ref{sec:constructions}.
+
+\textbf{The explicit feature map and its guarantee.} Concatenating
+$D$ independently drawn frequencies into
+$z(x) = \sqrt{2/D} \, [\cos(\omega_1' x + b_1), \dots, \cos(\omega_D' x
++ b_D)]$ turns the single-sample estimator into a $D$-dimensional
+average, so $\langle z(x), z(y)\rangle \to k(x, y)$ as $D$ grows, by
+the same Hoeffding-type concentration that drives the
+Johnson-Lindenstrauss argument of Section~\ref{sec:jl}: for a fixed
+pair $x, y$, $|\langle z(x), z(y)\rangle - k(x,y)|$ exceeds
+$\varepsilon$ with probability at most $2\exp(-D\varepsilon^2/4)$. A
+union-bound argument over an $\varepsilon$-net, structurally the same
+move as Section~\ref{sec:jl}'s union bound over pairs, extends this
+to a uniform guarantee over every pair of points in a compact region
+$\mathcal M$ of diameter $\mathrm{diam}(\mathcal M)$:
+$D = \Omega\!\left(\frac{d}{\varepsilon^2} \log \frac{\sigma_p \,
+\mathrm{diam}(\mathcal M)}{\varepsilon}\right)$ random features
+suffice to keep $\sup_{x,y \in \mathcal M} |\langle z(x), z(y)\rangle -
+k(x,y)| \le \varepsilon$ with high probability, where $\sigma_p^2$ is
+the second moment of $p$. Once $z(X)$ is computed, any fast linear
+method, run directly on these $D$-dimensional features, approximates
+the kernel machine without ever forming the $n \times n$ Gram matrix.
+
+\textbf{A genuine Euclidean distance, one level removed.} Every random
+feature map also yields something Section~\ref{sec:jl}'s guarantee can
+be asked about directly. Since $p(\omega)$ integrates to $1$, $k(0)=1$
+for any kernel built this way, so the kernel itself induces a bona
+fide squared distance,
+\begin{equation}
+d_K(x,y)^2 = k(x,x) + k(y,y) - 2k(x,y) = 2 - 2k(x,y),
+\end{equation}
+the squared Euclidean norm between the kernel's own, usually
+infinite-dimensional, feature-space lifts $\phi(x)$. Because $z(x)$
+approximates $\phi(x)$ in exactly the sense that makes
+$\langle z(x), z(y)\rangle$ approximate $k(x,y)$, the same map turns
+$d_K$ into an ordinary Euclidean distance in $\mathbb R^D$:
+$\|z(x) - z(y)\|^2 \approx d_K(x,y)^2$. Random Fourier features hand
+back an explicit, finite-dimensional Euclidean embedding of the
+kernel's own geometry, one that the constructions of
+Section~\ref{sec:constructions} can then compress further exactly as
+they would any other point cloud.
+
+\textbf{Stacking the two guarantees.} Because
+$\{z(x_1), \dots, z(x_n)\}$ is an ordinary point cloud in
+$\mathbb R^D$, nothing stops a further random projection $R$ from
+Section~\ref{sec:constructions}, at target dimension
+$k = O(\log n/\varepsilon^2)$, from being applied on top:
+$f = R \circ z$ then satisfies the Johnson-Lindenstrauss guarantee of
+Section~\ref{sec:jl} exactly, for every pair,
+\begin{equation}
+(1-\varepsilon)\|z(x_i)-z(x_j)\|^2 \le \|f(x_i)-f(x_j)\|^2 \le (1+\varepsilon)\|z(x_i)-z(x_j)\|^2,
+\end{equation}
+and since $\|z(x_i)-z(x_j)\|^2$ itself already approximates
+$d_K(x_i,x_j)^2$ to the accuracy quantified below, composing the two
+gives, up to that first-stage error,
+\begin{equation}
+(1-\varepsilon)\, d_K(x_i,x_j)^2 \;\lesssim\; \|f(x_i)-f(x_j)\|^2 \;\lesssim\; (1+\varepsilon)\, d_K(x_i,x_j)^2.
+\end{equation}
+$f: \mathbb R^d \to \mathbb R^k$ compresses the kernel's own geometry
+directly, with $k$ chosen from the point count $n$ alone rather than
+from $D$, the number of random features needed to approximate the
+kernel in the first place.
+
+\textbf{A concrete result.} On a standardized subsample of $n=200$
+points from each dataset, with the Gaussian-kernel bandwidth set per
+dataset from the median squared distance, the relative Frobenius error
+$\|K_{\text{exact}} - ZZ^\top\|_F / \|K_{\text{exact}}\|_F$ between the
+true Gram matrix and its random-feature approximation falls from about
+$1.7$ at $D=2$ to about $0.05$ at $D=2{,}000$, monotonically and almost
+identically on all four datasets, matching the paper's own convergence
+claim; the same comparison on the induced distance matrix $d_K(x,y)^2$
+falls from about $1.0$ to about $0.03$ over the same range, a tighter
+relative error throughout because the raw Gram matrix's diagonal of
+exact ones inflates $\|K_{\text{exact}}\|_F$ without adding anything the
+approximation needs to get right.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{rff_convergence_bioresponse.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{rff_convergence_gina.pdf}\\[2mm]
+\includegraphics[width=0.49\linewidth]{rff_convergence_christine.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{rff_convergence_newsgroups.pdf}
+\caption{Random Fourier Features convergence on each of the four datasets ($n{=}200$, Gaussian
+kernel with a per-dataset median-distance bandwidth). On a log-log scale the Frobenius relative
+error decays as a power law in the number of frequencies $D$, for both the kernel $K$ and the
+induced distance $d_K$, and the four curves nearly coincide. Data:
+\code{random\_fourier\_features.py}.}
+\label{fig:rff}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}r c c@{}}
+\toprule
+$D$ & Relative error on $K$ & Relative error on $d_K^2$ \\
+\midrule
+$2$      & $1.71$ & $1.04$ \\
+$50$     & $0.32$ & $0.19$ \\
+$500$    & $0.10$ & $0.06$ \\
+$2\,000$ & $0.06$ & $0.03$ \\
+\bottomrule
+\end{tabular}
+\caption{A few points from Figure~\ref{fig:rff}, averaged over the four datasets (the curves nearly
+coincide). The error on the induced distance $d_K$ is tighter everywhere than on the raw Gram matrix,
+whose diagonal of exact ones inflates the reference norm without asking anything of the
+approximation.}
+\label{tab:rff}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=15mm]
+  \node[rpop] (x) {$x \in \mathbb R^d$};
+  \node[rpbox, right=of x] (z) {RFF $z$\\[-1pt]{\footnotesize $D$ frequencies}};
+  \node[rpop, right=22mm of z] (zx) {$z(x) \in \mathbb R^D$};
+  \node[rpbox, right=of zx] (R) {JL $R$\\[-1pt]{\footnotesize $k \times D$}};
+  \node[rpop, right=18mm of R] (fx) {$f(x) \in \mathbb R^k$};
+  \draw[rparrow] (x) -- (z);
+  \draw[rparrow] (z) -- (zx);
+  \draw[rparrow] (zx) -- (R);
+  \draw[rparrow] (R) -- (fx);
+  \node[below=7mm of z, font=\footnotesize, align=center, text width=30mm]
+    {kernel geometry\\ $\lVert z(x)-z(y)\rVert^2 \approx d_K(x,y)^2$};
+  \node[below=7mm of R, font=\footnotesize, align=center, text width=30mm]
+    {JL compression\\ $k = O(\log n/\varepsilon^2)$};
+\end{tikzpicture}
+\caption{Stacking the two guarantees (Section~\ref{sec:rff}): Random Fourier Features make the
+kernel geometry explicit in $\mathbb R^D$, which a Johnson-Lindenstrauss projection $R$ then
+compresses to $\mathbb R^k$, with $k$ set by the number of points $n$ alone, not by $D$.}
+\label{fig:stacking}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{rff_stacking_bioresponse.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{rff_stacking_gina.pdf}\\[2mm]
+\includegraphics[width=0.49\linewidth]{rff_stacking_christine.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{rff_stacking_newsgroups.pdf}
+\caption{The stacking of Figure~\ref{fig:stacking}, checked on each of the four datasets. We build
+$D = 2000$ random Fourier features, whose Euclidean distances approximate the kernel distance $d_K$
+to within a fixed floor, then project them to $k$ dimensions with a random Gaussian matrix. On every
+dataset the composed error falls like $1/\sqrt k$ toward that floor as $k$ grows: a target dimension
+$k$ set by the number of points, not by $D$, is enough to preserve the kernel geometry. Data:
+\code{rff\_stacking.py}.}
+\label{fig:rff-stacking}
+\end{figure}
+
+\textbf{How this relates to Johnson-Lindenstrauss.} The two results
+share a method, not a target: both draw a structured random map and
+invoke a Hoeffding-type tail bound plus a union bound to turn a
+single unbiased estimate into a uniform guarantee, Section~\ref{sec:jl}
+over Euclidean distances between $n$ fixed points, this section over
+kernel values on a continuum $\mathcal M$. Neither reduces to the
+other: a shift-invariant kernel is not a Euclidean distance, and $D$
+here depends on $\mathrm{diam}(\mathcal M)$ and $\sigma_p$ rather than
+on a point count $n$. What carries over is the recipe: draw the
+randomness once, independent of the data, and let concentration do
+the rest.
+
+\section{A Deep Extension: Random and Trained Neural Networks}
+\label{sec:deep}
+
+Random Fourier features kept the linear recipe, a single random map
+followed by concentration, and applied it to the geometry of a kernel.
+We can ask what becomes of that recipe when the map is no longer linear
+at all, but a deep neural network: a stack of layers where each layer
+multiplies the vector by a matrix, then passes the result through a
+simple nonlinearity, here the rectified linear unit (ReLU), which
+replaces every negative coordinate with zero and leaves the positive
+ones untouched. The question has two sides, the random and the trained,
+and both keep the Johnson-Lindenstrauss thread.
+
+\textbf{A random-weight deep network already preserves distances.}
+Giryes, Sapiro, and Bronstein prove that a deep network whose weights
+are all drawn at random, with no training whatsoever, realizes a
+distance-preserving embedding, a nonlinear generalization of the lemma
+\citep{giryes2016}. It is the argument of Section~\ref{sec:jl} repeated
+layer by layer: each layer is a random projection that preserves
+distances in expectation, the nonlinearity contracts them by a factor
+that depends only on the angle between the two points, and the
+composition of several layers remains, up to one global rescaling, a map
+that preserves the geometry. Figure~\ref{fig:deep-scatter} shows it on
+the four datasets: a random-weight ReLU network to $k = 32$ reproduces
+the ambient distances with a positive correlation, from $0.58$ on
+Christine to $0.93$ on Bioresponse, having learned nothing. The
+correlation is lower than on clean synthetic data, as one expects on
+real high-dimensional inputs, but the distance-preserving effect is
+plainly there before any training.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{deep_scatter_bioresponse.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{deep_scatter_gina.pdf}\\[2mm]
+\includegraphics[width=0.49\linewidth]{deep_scatter_christine.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{deep_scatter_newsgroups.pdf}
+\caption{A three-layer ReLU network with random (He) weights, to $k = 32$: ambient distance on the
+$x$-axis, network-output distance on the $y$-axis, one point per pair. On every dataset the cloud
+tracks the diagonal with no weight learned, a direct illustration of \citet{giryes2016}. Data:
+\code{deep\_random\_projection.py}.}
+\label{fig:deep-scatter}
+\end{figure}
+
+\textbf{The map can also be trained toward the guarantee.}
+Section~\ref{sec:optimization} learned a \emph{linear} matrix by
+optimizing over the sampler that draws it rather than over the matrix
+itself. Tsikouras, Pantis, Mitliagkas, and Tzamos show that this
+variance-reduction derandomization is not specific to the linear case:
+it is a special case of a general lemma explaining the emergence of
+structure in neural networks, one whose explicit applications include
+computing a Johnson-Lindenstrauss embedding \citep{tsikouras2025derand}.
+We then train the deep network's weights by gradient descent to minimize
+the distortion of the pairwise distances on a specific dataset.
+Figure~\ref{fig:deep-train} follows that descent on each dataset:
+starting from the random network's mean relative distortion near $0.23$,
+it drops to about $0.03$ and stays there.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\linewidth]{deep_training.pdf}\hfill
+\begin{minipage}[b]{0.36\linewidth}
+\centering
+\footnotesize
+\begin{tabular}{@{}l c c@{}}
+\toprule
+Dataset & Random & Trained \\
+\midrule
+Bioresponse   & $0.23$ & $0.02$ \\
+Gina          & $0.23$ & $0.04$ \\
+Christine     & $0.23$ & $0.04$ \\
+20~Newsgroups & $0.25$ & $0.03$ \\
+\bottomrule
+\end{tabular}
+\captionof{table}{Mean relative distortion, same architecture.}
+\label{tab:deep}
+\end{minipage}
+\caption{Left, the pairwise-distance distortion over training (Adam, one line per dataset, log $y$).
+Right, the numeric contrast: the random network, rescaled to its best scale, keeps a mean distortion
+near $0.23$; trained, it drops to about $0.03$ on every dataset. Data:
+\code{deep\_random\_projection.py}.}
+\label{fig:deep-train}
+\end{figure}
+
+\textbf{Nearest neighbors in deep representations.} Distance preservation through
+depth has a concrete, deployed payoff. If a deep network keeps similar inputs
+close at every layer, then the nearest neighbors of a test input, in the space a
+given layer defines, are training points genuinely like it, and their labels
+carry real information. The Deep $k$-Nearest Neighbors method (DkNN) of Papernot
+and McDaniel is built on this reading of the layers \citep{dknn2018}: rather than
+trust a network's output blindly, it treats each layer as a distance-preserving
+embedding, retrieves for a test input the $k$ nearest training points at every
+layer, and asks whether their labels agree with the network's prediction.
+Agreement means the prediction is supported by data the network was trained on;
+disagreement flags an input the network is extrapolating on, the hallmark of an
+adversarial example. What makes the search over these tens-of-thousands
+dimensional representations affordable is the random-projection machinery of
+Section~\ref{sec:usecases}, locality-sensitive hashing, which DkNN uses to find
+the neighbors without scanning the whole training set. The two extensions of this
+note therefore close on a single system: a deep map preserves the geometry, and
+random projections make searching that geometry cheap.
+
+\textbf{The full arc.} Three steps meet. The linear random projection
+(Section~\ref{sec:jl}) draws a matrix without looking at the data and
+preserves distances in the worst case. The linear optimization
+(Section~\ref{sec:optimization}) keeps the guarantee but tunes the matrix
+to a specific dataset. The deep case extends both: distance preservation
+survives depth and nonlinearity with no training, and the same
+variance-reduction derandomization trains a deep map toward the
+guarantee. The limit is that of anything fitted to data: the trained map
+holds for the dataset it was trained on, where the random matrix holds
+for any dataset.
+
+\section{A Benchmark of Every Method}
+\label{sec:benchmark}
+
+To close, we put every method of this note on one footing. We take four real,
+high-dimensional datasets from the OpenML lineage used to evaluate modern tabular
+models, reduce each to $k$ dimensions with every method, and score a plain
+five-nearest-neighbors classifier on held-out data. The classifier is deliberately
+simple, so its accuracy reflects the embedding, not the model. The datasets span
+two regimes on purpose: three are dense numeric tables (\emph{Bioresponse},
+$419$ molecular-descriptor features; \emph{Gina}, $970$ features; \emph{Christine},
+$1636$ features, all binary), and one is sparse text (\emph{20~Newsgroups}, the
+$2000$ most informative TF-IDF features, twenty classes). Unlike the near low-rank
+$8\times8$ digits set that a random-projection benchmark is often shown on, these
+are genuinely high-dimensional. Each method is implemented in the accompanying code,
+only the data loaders and the $k$-NN scorer are borrowed:
+\begin{itemize}[nosep]
+\item \textbf{PCA} and \textbf{truncated SVD} keep the top-$k$ directions of the
+  training data, centered or raw: data-aware, one pass over the data.
+\item \textbf{Random Gaussian} and \textbf{sparse Achlioptas} projections multiply the
+  data by a matrix drawn without ever looking at it.
+\item \textbf{RFF then JL} builds $D$ random Fourier features that approximate the RBF
+  kernel, then projects them to $k$, so $k$-NN runs on the kernel geometry.
+\item \textbf{Deep random} passes the data through a random ReLU network; \textbf{deep
+  trained} optimizes that same network, still using no labels, to preserve a
+  \emph{denoised} geometry, the \emph{cosine} distances of the top-$k$
+  principal-component scores, rather than the raw ambient distances (see below for why
+  this matters). Its output is projected onto the unit sphere so it can represent that
+  cosine geometry.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.49\linewidth]{benchmark_bioresponse.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{benchmark_gina.pdf}\\[2mm]
+\includegraphics[width=0.49\linewidth]{benchmark_christine.pdf}\hfill
+\includegraphics[width=0.49\linewidth]{benchmark_newsgroups.pdf}
+\caption{Test accuracy of a five-nearest-neighbors classifier on four real,
+high-dimensional datasets, as a function of the embedding dimension $k$, for a
+representative four of the seven methods (the full numbers are in
+Table~\ref{tab:benchmark}). The horizontal axis is logarithmic in $k$. Data:
+\code{benchmark.py}.}
+\label{fig:benchmark}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}l c c c c@{}}
+\toprule
+ & Bioresponse & Gina & Christine & 20~Newsgroups \\
+Method ($k{=}64$) & $419$ feat.\ & $970$ feat.\ & $1636$ feat.\ & $2000$ feat.\ \\
+\midrule
+Full-dimensional $k$-NN & $0.70$ & $0.78$ & $0.65$ & $0.38$ \\
+\midrule
+PCA                    & $0.70$ & $0.81$ & $0.67$ & $0.62$ \\
+Truncated SVD          & $0.70$ & $0.81$ & $0.67$ & $0.62$ \\
+Random Gaussian        & $0.69$ & $0.72$ & $0.58$ & $0.28$ \\
+Sparse (Achlioptas)    & $0.69$ & $0.74$ & $0.60$ & $0.27$ \\
+RFF then JL            & $0.66$ & $0.70$ & $0.58$ & $0.13$ \\
+Deep random            & $0.70$ & $0.62$ & $0.56$ & $0.15$ \\
+Deep trained           & $\mathbf{0.71}$ & $0.81$ & $\mathbf{0.69}$ & $\mathbf{0.65}$ \\
+\bottomrule
+\end{tabular}
+\caption{Held-out five-nearest-neighbors accuracy at $k=64$ for all seven methods on
+the four datasets, with the full-dimensional $k$-NN accuracy as the reference. Bold marks
+where the trained deep map beats the PCA baseline. Figure~\ref{fig:benchmark} plots four
+of these methods across the full range of $k$.}
+\label{tab:benchmark}
+\end{table}
+
+The picture is honest and it splits cleanly along the two regimes. On the three dense
+numeric tables the data-aware methods lead, but only by a little, and the data-oblivious
+projections close the gap as $k$ grows: on Gina, PCA reaches $0.81$ while the random
+Gaussian projection climbs from $0.62$ at $k=8$ to $0.74$ by $k=128$, with the sparse
+projection a step behind. This is the trade the note has drawn throughout: a random
+projection asks nothing of the data and pays for it only under aggressive compression.
+
+The trained deep map is the case worth dwelling on, because it shows what a
+distance-preserving map is really worth: it depends entirely on \emph{which} geometry
+you ask it to preserve. Trained to reproduce the raw ambient distances, it is capped by
+them, exactly like a random projection. Trained instead to preserve the \emph{cosine}
+geometry of the top-$k$ principal-component scores, still using no labels, it inherits
+the denoising that choice carries. Cosine is the better metric on every dataset here,
+so this target dominates the raw one: with a wide enough network trained on all the data,
+the map ties PCA on Gina ($0.81$) and edges past it on Bioresponse ($0.71$ against $0.70$)
+and Christine ($0.69$ against $0.67$ at $k=64$), overtaking it more clearly at the smaller
+$k$ (on Christine, $0.68$ against $0.64$ at $k=8$), while always beating the random deep
+network of the same architecture. A nonlinear map is not needed to reach cosine geometry
+on these tables, so this is a demonstration of the mechanism rather than a practical win
+over a plain cosine-PCA, which is cheaper and which the map converges to; its value is
+that the same recipe transfers to targets and inputs a single linear decomposition cannot
+handle.
+
+The sparse-text set is where the geometry choice pays off most, and it is worth walking
+through. Full-dimensional $k$-NN on 20~Newsgroups scores only $0.38$: in $2000$ noisy
+sparse dimensions, raw Euclidean distance is a weak guide to the topic. A random
+projection is a faithful mirror of that ambient geometry, noise included, so it can at
+best match the full-dimensional score, and it lands right there ($0.28$ at $k=64$). PCA
+and truncated SVD do something a projection cannot: this is Latent Semantic Analysis,
+and by concentrating the data-aware directions they \emph{denoise} onto the topic
+subspace, reaching $0.62$ under Euclidean $k$-NN and $0.66$ under cosine, both well
+\emph{above} the full-dimensional baseline. The trained deep map, pointed at that cosine
+denoised geometry, now reaches $0.65$ at $k=64$, \emph{above} the Euclidean-PCA row of the
+table and above it at every $k$ from $16$ up ($0.57$ against $0.52$ at $k=16$), far beyond
+every other projection. It has effectively reached the cosine-PCA ceiling ($0.66$) that it
+learns from, without overtaking it. The lesson is the one this whole section has been
+circling: random projections preserve the geometry you give them, they do not improve it;
+to do better without labels
+you first choose a better geometry, here the cosine distances of the denoised scores,
+and then a map, linear or deep, can be pointed at it.
+
+That is the right way to read the whole table. A random projection is the honest,
+low-cost default when the ambient geometry is already the one you want to keep. When the
+structure that matters is a low-dimensional subspace hiding under noise, a data-aware
+target is what buys the accuracy back, whether it is read off directly by PCA or
+reproduced by a trained map.
+
+Table~\ref{tab:proscons} gathers, for each family, what it is good at, what it costs,
+and where it is the natural choice.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}p{2.2cm} p{3.9cm} p{3.7cm} p{3.9cm}@{}}
+\toprule
+Method & Pros & Cons & Favorite applications \\
+\midrule
+Dense Gaussian projection &
+Simplest to state and analyze; best known constants; data-oblivious; distribution-free guarantee &
+Dense $O(dk)$ per vector; stores $k\times d$ floats &
+General-purpose preprocessing; streaming; distributed computation with a shared seed \\
+Sparse projection (Achlioptas / Li--Hastie--Church) &
+Two thirds (or more) of the entries are zero; cheap to store and apply; same guarantee &
+Still $O(dk)$ unless density is pushed very low &
+Database-friendly sketching; feature hashing for large-scale linear models \\
+Fast JL transform (FJLT) &
+$O(d\log d)$ per vector via a Walsh--Hadamard transform &
+More intricate; helps most when $k$ is not tiny &
+Projecting single high-dimensional vectors fast; large target dimension \\
+PCA / truncated SVD &
+Optimal for genuinely low-rank data; captures variance; interpretable directions &
+Needs a full data pass and a decomposition; poor on spread variance; not for streaming &
+Low-rank data; denoising; visualization; a strong small-$k$ baseline \\
+Random Fourier features &
+Brings kernel machines to linear-method speed; handles non-Euclidean, kernel geometry &
+Needs $D$ features to approximate the kernel; a kernel and bandwidth to choose &
+Large-scale kernel SVM / ridge / $k$-NN; kernel approximation \\
+Optimization-learned JL &
+Provably safe and tuned to a fixed dataset; lower distortion than random there &
+Needs the dataset and a training run; holds only for that data &
+A fixed corpus indexed once, under a tight distortion budget \\
+Deep / neural map &
+Preserves distances through depth (random or trained); pointed at a denoised target it matches or beats PCA without labels &
+Training cost; the trained map holds for the data it saw &
+Nearest neighbors in deep representations (DkNN); learned embeddings \\
+\bottomrule
+\end{tabular}
+\caption{Each family at a glance: strengths, costs, and the situations where it is the natural
+choice.}
+\label{tab:proscons}
+\end{table}
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+Random projections turn a hard question, which coordinates of a
+high-dimensional dataset actually matter, into a question that does
+not need answering at all: the Johnson-Lindenstrauss lemma guarantees
+that a random linear map into $O(\log n / \varepsilon^2)$ dimensions
+preserves pairwise distances well enough for most downstream purposes,
+for any dataset, without inspecting it first. That guarantee is what
+makes random projections a standard, low-cost preprocessing step ahead
+of nearest-neighbor search, clustering, and large-scale learning. It is
+also what motivates their reappearance, in a dimension-preserving
+rather than dimension-reducing form, inside modern vector-compression
+systems such as \code{TurboVec}'s underlying TurboQuant algorithm,
+whose own inner-product estimation stage applies a genuine
+Johnson-Lindenstrauss transform to residual vectors.
+
+The same recipe finally pushes past pure random drawing. We learn the
+matrix by optimization without losing the guarantee
+(Section~\ref{sec:optimization}); carry it to kernel machines through
+random Fourier features (Section~\ref{sec:rff}); and extend it to deep
+neural networks, where random weights already preserve distances and
+training brings the map closer still to the guarantee
+(Section~\ref{sec:deep}). From end to end, what carries over is not a
+specific matrix but a recipe: draw a structured random map, independently
+of the data, and let concentration do the rest.
+
+\clearpage
+
+\bibliography{references}
+
+\end{document}

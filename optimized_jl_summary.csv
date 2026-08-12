@@ -1,0 +1,17 @@
+dataset,series,distortion
+Bioresponse,learned,0.07138931751251221
+Bioresponse,random (average),0.7177171458704381
+Bioresponse,random (minimum),0.39843096880112583
+Bioresponse,random (maximum),1.3621672185551157
+Gina,learned,0.14061760902404785
+Gina,random (average),0.7336423827529727
+Gina,random (minimum),0.4337615084695765
+Gina,random (maximum),1.5737406002191618
+Christine,learned,0.14270317554473877
+Christine,random (average),0.7339164637371696
+Christine,random (minimum),0.4404985670954962
+Christine,random (maximum),1.6306521029947376
+20 Newsgroups,learned,0.09430944919586182
+20 Newsgroups,random (average),0.7415133958218587
+20 Newsgroups,random (minimum),0.4503722860732957
+20 Newsgroups,random (maximum),1.5351197947070583

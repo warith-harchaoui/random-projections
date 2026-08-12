@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Random projections — deep extensions</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #1d1d1f;
+    --fg-muted: #6e6e73;
+    --border: #e5e5ea;
+    --card: #f7f7f8;
+    --accent: #0060df;
+    --focus: #0060df;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121212;
+      --fg: #f2f2f2;
+      --fg-muted: #a0a0a5;
+      --border: #303032;
+      --card: #1c1c1e;
+      --accent: #6ea8ff;
+      --focus: #6ea8ff;
+    }
+  }
+  html[data-theme="light"] {
+    --bg: #ffffff; --fg: #1d1d1f; --fg-muted: #6e6e73;
+    --border: #e5e5ea; --card: #f7f7f8; --accent: #0060df; --focus: #0060df;
+  }
+  html[data-theme="dark"] {
+    --bg: #121212; --fg: #f2f2f2; --fg-muted: #a0a0a5;
+    --border: #303032; --card: #1c1c1e; --accent: #6ea8ff; --focus: #6ea8ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.5;
+  }
+  main {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 2rem 1.25rem 4rem;
+  }
+  header.page-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 1rem;
+    margin-bottom: 2rem;
+  }
+  h1 {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 1.6rem;
+    margin: 0 0 0.25rem;
+  }
+  p.subtitle { color: var(--fg-muted); margin: 0; max-width: 60ch; }
+  .controls { display: flex; gap: 0.75rem; align-items: center; }
+  button.toggle {
+    font: inherit;
+    background: var(--card);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.4rem 0.75rem;
+    cursor: pointer;
+  }
+  button.toggle:hover { border-color: var(--accent); }
+  button.toggle:focus-visible, a:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  section.block {
+    margin-bottom: 3rem;
+  }
+  h2 {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 1.25rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.4rem;
+  }
+  p.description { color: var(--fg-muted); max-width: 72ch; }
+  figure {
+    margin: 1.5rem 0;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1rem;
+  }
+  figure img { width: 100%; height: auto; display: block; border-radius: 6px; }
+  figcaption {
+    font-size: 0.9rem;
+    color: var(--fg-muted);
+    margin-top: 0.6rem;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9rem;
+    margin: 1rem 0;
+  }
+  caption { text-align: left; caption-side: top; font-family: -apple-system, sans-serif; color: var(--fg-muted); margin-bottom: 0.4rem; }
+  th, td {
+    border-bottom: 1px solid var(--border);
+    padding: 0.45rem 0.6rem;
+    text-align: right;
+  }
+  th:first-child, td:first-child { text-align: left; }
+  thead th { color: var(--fg-muted); font-weight: 600; }
+  footer {
+    color: var(--fg-muted);
+    font-size: 0.85rem;
+    border-top: 1px solid var(--border);
+    padding-top: 1rem;
+    margin-top: 3rem;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    button.toggle { transition: border-color 120ms ease; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header class="page-header">
+  <div>
+    <h1 data-i18n="ui.page.title">Random projections — deep extensions</h1>
+    <p class="subtitle" data-i18n="ui.page.subtitle">
+      Results and figures for the optimization-based JL embedding and the random Fourier feature kernel extension.
+    </p>
+  </div>
+  <div class="controls">
+    <button class="toggle" id="locale-toggle" type="button" aria-label="Toggle language">EN / FR</button>
+    <button class="toggle" id="theme-toggle" type="button" aria-label="Toggle color theme">☀ / ☾</button>
+  </div>
+</header>
+
+<section class="block" aria-labelledby="sec-optimized-jl">
+  <h2 id="sec-optimized-jl" data-i18n="ui.section.optimized_jl.heading">Optimization-based Johnson-Lindenstrauss embedding</h2>
+  <p class="description" data-i18n="ui.section.optimized_jl.description">
+    Reproduces Tsikouras, Caramanis &amp; Tzamos (NeurIPS 2024): a deterministic
+    projection matrix learned by optimization, compared against 1000 random
+    Gaussian draws, on n=100 points in d=500 dimensions projected to k=30.
+  </p>
+
+  <table>
+    <caption data-i18n="ui.table.series">Series</caption>
+    <thead>
+      <tr>
+        <th data-i18n="ui.table.series">Series</th>
+        <th data-i18n="ui.table.value">Distortion</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Learned (optimization)</td><td>0.0852</td></tr>
+      <tr><td>Random, minimum</td><td>0.4417</td></tr>
+      <tr><td>Random, average</td><td>0.8366</td></tr>
+      <tr><td>Random, maximum</td><td>19.1843</td></tr>
+    </tbody>
+  </table>
+
+  <figure>
+    <img data-fig-base="optimized_jl_summary" src="../figures/optimized_jl_summary.svg" alt="Bar chart comparing the learned projection's distortion against the average and minimum distortion of 1000 random Gaussian projections." />
+    <figcaption data-i18n="ui.figure.summary_bar.caption">Final distortion: learned vs. random (average, minimum).</figcaption>
+  </figure>
+
+  <figure>
+    <img data-fig-base="optimized_jl_distortion" src="../figures/optimized_jl_distortion.svg" alt="Line chart of the sampled distortion over 5000 optimization iterations, with reference lines for the average and minimum random-projection distortion." />
+    <figcaption data-i18n="ui.figure.distortion.caption">Distortion over optimization iterations, against the random baseline.</figcaption>
+  </figure>
+
+  <figure>
+    <img data-fig-base="optimized_jl_variance" src="../figures/optimized_jl_variance.svg" alt="Line chart of the Gaussian sampler variance decreasing toward zero over optimization iterations." />
+    <figcaption data-i18n="ui.figure.variance.caption">Sampler variance annealing toward zero (Eq. 4 regularizer).</figcaption>
+  </figure>
+</section>
+
+<section class="block" aria-labelledby="sec-distance-matrix">
+  <h2 id="sec-distance-matrix" data-i18n="ui.section.distance_matrix.heading">Before/after pairwise distances</h2>
+  <p class="description" data-i18n="ui.section.distance_matrix.description">
+    The learned JL projection's guarantee covers the norms of the n=100
+    fitted points, not the pairwise distances between them. Here the
+    dataset is 5 Gaussian blobs on the unit sphere so those distances have
+    real neighborhood structure; both matrices are reordered by the same
+    hierarchical-clustering leaf order so nearby points sit next to each
+    other, making it easy to see which structure survives the projection.
+  </p>
+
+  <figure>
+    <img data-fig-base="distance_scatter" src="../figures/distance_scatter.svg" alt="Scatter plot of pairwise distances, ambient (d=500) on the x-axis against learned-projection (k=30) on the y-axis, with a dashed y=x reference line; the two clusters of points sit on the diagonal, showing distances are preserved." />
+    <figcaption data-i18n="ui.figure.distance_matrix.caption">Pairwise distances, ambient (d=500) vs. learned JL projection (k=30); the diagonal marks exact preservation.</figcaption>
+  </figure>
+</section>
+
+<section class="block" aria-labelledby="sec-rff">
+  <h2 id="sec-rff" data-i18n="ui.section.rff.heading">Random Fourier Features: kernel approximation</h2>
+  <p class="description" data-i18n="ui.section.rff.description">
+    Reproduces Rahimi &amp; Recht (NIPS 2007): a Gaussian kernel approximated
+    by an explicit random feature map, on n=200 points in d=10 dimensions,
+    gamma=0.5.
+  </p>
+
+  <table>
+    <caption data-i18n="ui.table.components">Random features (D)</caption>
+    <thead>
+      <tr>
+        <th data-i18n="ui.table.components">Random features (D)</th>
+        <th data-i18n="ui.table.kernel_error">Kernel relative error</th>
+        <th data-i18n="ui.table.distance_error">Induced-distance relative error</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>2</td><td>9.9129</td><td>0.8205</td></tr>
+      <tr><td>5</td><td>6.2706</td><td>0.5158</td></tr>
+      <tr><td>10</td><td>4.4532</td><td>0.3698</td></tr>
+      <tr><td>20</td><td>3.0356</td><td>0.2441</td></tr>
+      <tr><td>50</td><td>1.9319</td><td>0.1599</td></tr>
+      <tr><td>100</td><td>1.3684</td><td>0.1102</td></tr>
+      <tr><td>200</td><td>0.9587</td><td>0.0785</td></tr>
+      <tr><td>500</td><td>0.6163</td><td>0.0497</td></tr>
+      <tr><td>1000</td><td>0.4339</td><td>0.0357</td></tr>
+      <tr><td>2000</td><td>0.3048</td><td>0.0249</td></tr>
+    </tbody>
+  </table>
+
+  <figure>
+    <img data-fig-base="rff_convergence" src="../figures/rff_convergence.svg" alt="Line chart of the kernel relative error and induced-distance relative error, both decreasing as the number of random features grows from 2 to 2000." />
+    <figcaption data-i18n="ui.figure.rff_convergence.caption">Kernel and induced-distance relative error vs. number of random features.</figcaption>
+  </figure>
+
+</section>
+
+<footer data-i18n="ui.footer.source">
+  Full derivation and citations in the accompanying note (doc/RANDOM-PROJECTIONS-en.tex / -fr.tex).
+</footer>
+
+</main>
+
+<script>
+// Generated from ../locales/i18n.yaml — keep the two files in sync by hand;
+// there is no build step for this single static page.
+const STRINGS = {
+  en: {
+    "ui.page.title": "Random projections — deep extensions",
+    "ui.page.subtitle": "Results and figures for the optimization-based JL embedding and the random Fourier feature kernel extension.",
+    "ui.section.optimized_jl.heading": "Optimization-based Johnson-Lindenstrauss embedding",
+    "ui.section.optimized_jl.description": "Reproduces Tsikouras, Caramanis & Tzamos (NeurIPS 2024): a deterministic projection matrix learned by optimization, compared against 1000 random Gaussian draws, on n=100 points in d=500 dimensions projected to k=30.",
+    "ui.section.rff.heading": "Random Fourier Features: kernel approximation",
+    "ui.section.rff.description": "Reproduces Rahimi & Recht (NIPS 2007): a Gaussian kernel approximated by an explicit random feature map, on n=200 points in d=10 dimensions, gamma=0.5.",
+    "ui.section.distance_matrix.heading": "Before/after pairwise distances",
+    "ui.section.distance_matrix.description": "The learned JL projection's guarantee covers the norms of the n=100 fitted points, not the pairwise distances between them. Here the dataset is 5 Gaussian blobs on the unit sphere so those distances have real neighborhood structure; both matrices are reordered by the same hierarchical-clustering leaf order so nearby points sit next to each other, making it easy to see which structure survives the projection.",
+    "ui.figure.distortion.caption": "Distortion over optimization iterations, against the random baseline.",
+    "ui.figure.variance.caption": "Sampler variance annealing toward zero (Eq. 4 regularizer).",
+    "ui.figure.summary_bar.caption": "Final distortion: learned vs. random (minimum, average, maximum).",
+    "ui.figure.rff_convergence.caption": "Kernel and induced-distance relative error vs. number of random features.",
+    "ui.figure.distance_matrix.caption": "Pairwise distances before (d=500) and after (k=30) the learned JL projection, points seriated by hierarchical clustering.",
+    "ui.table.series": "Series",
+    "ui.table.value": "Distortion",
+    "ui.table.components": "Random features (D)",
+    "ui.table.kernel_error": "Kernel relative error",
+    "ui.table.distance_error": "Induced-distance relative error",
+    "ui.footer.source": "Full derivation and citations in the accompanying note (doc/RANDOM-PROJECTIONS-en.tex / -fr.tex).",
+  },
+  fr: {
+    "ui.page.title": "Projections aléatoires — extensions profondes",
+    "ui.page.subtitle": "Résultats et figures pour la projection JL apprise par optimisation et l'extension par noyaux (Random Fourier Features).",
+    "ui.section.optimized_jl.heading": "Projection de Johnson-Lindenstrauss apprise par optimisation",
+    "ui.section.optimized_jl.description": "Reproduit Tsikouras, Caramanis et Tzamos (NeurIPS 2024) : une matrice de projection déterministe apprise par optimisation, comparée à 1000 tirages gaussiens aléatoires, sur n=100 points en dimension d=500 projetés vers k=30.",
+    "ui.section.rff.heading": "Random Fourier Features : approximation de noyau",
+    "ui.section.rff.description": "Reproduit Rahimi et Recht (NIPS 2007) : un noyau gaussien approché par une carte de caractéristiques aléatoires explicite, sur n=200 points en dimension d=10, gamma=0.5.",
+    "ui.section.distance_matrix.heading": "Distances par paires, avant/après",
+    "ui.section.distance_matrix.description": "La garantie de la projection JL apprise porte sur les normes des n=100 points ajustés, pas sur les distances entre ces points. Le jeu de données ici est constitué de 5 amas gaussiens sur la sphère unité, pour que ces distances aient une vraie structure de voisinage ; les deux matrices sont réordonnées selon le même ordre de feuilles d'un clustering hiérarchique, de sorte que les points proches soient côte à côte, ce qui permet de voir facilement quelle structure survit à la projection.",
+    "ui.figure.distortion.caption": "Distorsion au fil des itérations d'optimisation, comparée à la référence aléatoire.",
+    "ui.figure.variance.caption": "Décroissance de la variance de l'échantillonneur vers zéro (régularisateur Eq. 4).",
+    "ui.figure.summary_bar.caption": "Distorsion finale : apprise vs aléatoire (minimum, moyenne, maximum).",
+    "ui.figure.rff_convergence.caption": "Erreur relative sur le noyau et sur la distance induite selon le nombre de caractéristiques aléatoires.",
+    "ui.figure.distance_matrix.caption": "Distances par paires avant (d=500) et après (k=30) la projection JL apprise, points ordonnés par clustering hiérarchique.",
+    "ui.table.series": "Série",
+    "ui.table.value": "Distorsion",
+    "ui.table.components": "Caractéristiques aléatoires (D)",
+    "ui.table.kernel_error": "Erreur relative (noyau)",
+    "ui.table.distance_error": "Erreur relative (distance induite)",
+    "ui.footer.source": "Dérivation complète et citations dans la note associée (doc/RANDOM-PROJECTIONS-en.tex / -fr.tex).",
+  },
+};
+
+const DEFAULT_LOCALE = "en";
+
+function applyLocale(locale) {
+  const strings = STRINGS[locale] || STRINGS[DEFAULT_LOCALE];
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.getAttribute("data-i18n");
+    const text = strings[key] || STRINGS[DEFAULT_LOCALE][key] || key;
+    el.textContent = text;
+  });
+  document.querySelectorAll("[data-fig-base]").forEach((img) => {
+    const base = img.getAttribute("data-fig-base");
+    const suffix = locale === "fr" ? "_fr" : "";
+    img.src = `../figures/${base}${suffix}.svg`;
+  });
+  document.documentElement.lang = locale;
+  localStorage.setItem("rp-locale", locale);
+}
+
+function currentLocale() {
+  return localStorage.getItem("rp-locale") || DEFAULT_LOCALE;
+}
+
+document.getElementById("locale-toggle").addEventListener("click", () => {
+  const next = currentLocale() === "en" ? "fr" : "en";
+  applyLocale(next);
+});
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  localStorage.setItem("rp-theme", theme);
+}
+
+document.getElementById("theme-toggle").addEventListener("click", () => {
+  const current = document.documentElement.getAttribute("data-theme")
+    || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  applyTheme(current === "dark" ? "light" : "dark");
+});
+
+applyLocale(currentLocale());
+const storedTheme = localStorage.getItem("rp-theme");
+if (storedTheme) applyTheme(storedTheme);
+</script>
+
+</body>
+</html>
