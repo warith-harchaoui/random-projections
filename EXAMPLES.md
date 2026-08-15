@@ -6,7 +6,7 @@ Two standalone libraries, companions to the note in `doc/`. Install with:
 pip install -r requirements.txt
 ```
 
-## `optimized_jl.py` — learn a deterministic JL projection
+## `random_projections/optimized_jl.py` — learn a deterministic JL projection
 
 Reproduces Tsikouras, Caramanis & Tzamos (NeurIPS 2024): instead of drawing
 a random Johnson-Lindenstrauss matrix, optimize one directly against a
@@ -14,7 +14,7 @@ fixed dataset.
 
 ```python
 import numpy as np
-from optimized_jl import LearnedJLProjection, random_gaussian_distortion, max_distortion
+from random_projections.optimized_jl import LearnedJLProjection, random_gaussian_distortion, max_distortion
 import torch
 
 rng = np.random.default_rng(0)
@@ -52,7 +52,7 @@ python optimized_jl.py
 # Saved summary to optimized_jl_summary.csv
 ```
 
-## `random_fourier_features.py` — kernel approximation via Bochner's theorem
+## `random_projections/random_fourier_features.py` — kernel approximation via Bochner's theorem
 
 Reproduces Rahimi & Recht (NIPS 2007): approximate a shift-invariant kernel
 (here, the Gaussian kernel) with an explicit, finite-dimensional random
@@ -60,7 +60,7 @@ feature map, so a kernel machine can be approximated by a fast linear method.
 
 ```python
 import numpy as np
-from random_fourier_features import RandomFourierFeatures, rbf_kernel, approximation_error
+from random_projections.random_fourier_features import RandomFourierFeatures, rbf_kernel, approximation_error
 
 rng = np.random.default_rng(0)
 X = rng.normal(size=(200, 10))
@@ -92,40 +92,38 @@ python random_fourier_features.py
 # Saved convergence trace to rff_convergence.csv
 ```
 
-## `distance_matrix_comparison.py` — before/after pairwise distances
+## `random_projections/distance_matrix_comparison.py` — before/after pairwise distances
 
-Companion to `optimized_jl.py`: fits the same learned JL projection on a
-synthetic dataset with real cluster structure (Gaussian blobs on the unit
-sphere, since the paper's own isotropic benchmark has no neighborhood
-structure to visualize — pairwise distances between isotropic points
-concentrate around the same value in high dimension), then exports the
-pairwise Euclidean distance matrix before and after projection, both
-reordered by the same agglomerative-clustering (optimal leaf ordering)
-permutation so nearby points sit next to each other in the heatmap.
+Fits a distance-preserving learned projection on each of the four real datasets
+and exports the ambient and projected pairwise distance matrices, both reordered
+by the same agglomerative-clustering (optimal leaf ordering) permutation so nearby
+points sit next to each other in the heatmap.
 
 ```bash
-python distance_matrix_comparison.py
-# n=100, d=500, k=30, iters=5000
-# pairwise-distance correlation (before vs. after): 0.9697
-# pairwise-distance relative error (before vs. after): 0.1386
-# Saved seriated distance matrices to distance_matrix_comparison.csv
-# Saved summary to distance_matrix_comparison_summary.csv
+python -m random_projections.distance_matrix_comparison
+# Bioresponse: k=32, corr=0.9957, rel_err=0.0336
+# Gina: k=32, corr=0.9423, rel_err=0.0548
+# Christine: k=32, corr=0.8719, rel_err=0.0674
+# 20 Newsgroups: k=32, corr=0.9182, rel_err=0.0931
 ```
+
+Every experiment runs the same way, `python -m random_projections.<name>`, and
+writes its CSV to `data/`.
 
 ## Figures
 
-`figures/` contains hand-rendered SVGs (via
+`figures/build_figures.py` renders every figure as a hand-authored SVG (via
 [sprezzature-figures](https://github.com/warith-harchaoui/sprezzature-figures),
-no matplotlib) built from the CSV output of the demos above: distortion and
-variance traces for the learned JL projection, a bar-chart summary against
-the random baseline, the RFF convergence curves, a heatmap of the residual
-kernel approximation error, and a seriated before/after pairwise-distance
-comparison. `gui/index.html` presents all of them together; open it
-directly in a browser, no server required.
+no matplotlib, no Vega) from the CSVs in `data/`, then converts each to the PDF
+that the note in `doc/` embeds. Rebuild them with:
+
+```bash
+~/sprezzature-figures/.venv/bin/python figures/build_figures.py --lang en
+```
 
 ## Tests
 
 ```bash
 pip install -r requirements-dev.txt
-pytest tests/ -v
+pytest
 ```

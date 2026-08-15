@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from random_fourier_features import (
+from random_projections.random_fourier_features import (
     RandomFourierFeatures,
     approximation_error,
     distance_approximation_error,

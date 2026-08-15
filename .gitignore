@@ -11,3 +11,9 @@ doc/*.fls
 doc/*.log
 doc/*.out
 doc/*.toc
+
+.DS_Store
+.deepeval/
+.claude/
+
+.private/

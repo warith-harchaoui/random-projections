@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import torch
 
-from optimized_jl import (
+from random_projections.optimized_jl import (
     LearnedJLProjection,
     max_distortion,
     random_gaussian_distortion,

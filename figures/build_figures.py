@@ -31,23 +31,31 @@ FIGDIR = os.path.join(ROOT, "figures")
 sys.path.insert(0, os.path.expanduser("~/sprezzature-figures"))
 from sprezzature_figures.make_figure import make_figure  # noqa: E402
 
+# Every experiment module that produces a CSV in ``data/`` (run under the project
+# env with ``--run-sims``; datasets_cache.py, which needs the network, is separate).
 SIMS = [
-    "optimized_jl.py",
-    "random_fourier_features.py",
-    "distance_matrix_comparison.py",
+    "benchmark",
+    "constructions_compare",
+    "jl_concentration",
+    "rp_vs_pca",
+    "random_fourier_features",
+    "rff_stacking",
+    "distance_matrix_comparison",
+    "optimized_jl",
+    "deep_random_projection",
 ]
 
 
 def read_csv(name: str) -> list[dict]:
     """Load a CSV from the repository root as a list of dict rows."""
-    with open(os.path.join(ROOT, name), newline="") as f:
+    with open(os.path.join(ROOT, "data", name), newline="") as f:
         return list(csv.DictReader(f))
 
 
 # The four real datasets, in canonical order: (csv key, pretty name, subtitle).
 # Kept in sync with datasets.py; figures are built one panel per dataset.
 DS_META = [
-    ("bioresponse", "Bioresponse", "molecular descriptors, 419 features, binary"),
+    ("bioresponse", "Bioresponse", "molecular descriptors, 1776 features, binary"),
     ("gina", "Gina", "AutoML challenge, 970 features, binary"),
     ("christine", "Christine", "AutoML challenge, 1636 features, binary"),
     ("newsgroups", "20 Newsgroups", "TF-IDF text, 2000 features, 20 classes"),
@@ -211,7 +219,24 @@ def heatmap_rows(panel: str, dataset=None):
     ]
 
 
-def _matrix_opts(title: str, xlab: str, subtitle: str = "") -> dict:
+def _matrix_vrange(dataset: str) -> tuple:
+    """Shared (vmin, vmax) across the before AND after panels of one dataset.
+
+    Both heatmaps of a before/after pair must share one color scale, or a
+    tighter matrix looks just as "hot" as a wider one and the comparison
+    becomes misleading; this pools both panels' distances first.
+    """
+    vals = [
+        float(r["distance"])
+        for r in read_csv("distance_matrix_comparison.csv")
+        if r.get("dataset") == dataset and r["panel"] in ("initial", "projected")
+    ]
+    return (min(vals), max(vals)) if vals else (0.0, 1.0)
+
+
+def _matrix_opts(
+    title: str, xlab: str, subtitle: str = "", vrange: tuple | None = None
+) -> dict:
     """Shared before/after distance-matrix heatmap styling (square, no cell labels)."""
     o = dict(
         title=title,
@@ -224,6 +249,8 @@ def _matrix_opts(title: str, xlab: str, subtitle: str = "") -> dict:
         width=430,
         height=380,
     )
+    if vrange is not None:
+        o["vmin"], o["vmax"] = vrange
     return {"en": o, "fr": o}
 
 
@@ -316,8 +343,9 @@ FIGURES = [
                     y_label="network distance (k=32)",
                     subtitle="random-weight ReLU network",
                     diagonal=True,
+                    square=True,
                     width=620,
-                    height=430,
+                    height=520,
                 )
                 for lang in ("en", "fr")
             },
@@ -350,7 +378,8 @@ FIGURES = [
                     "initial", dataset=pretty
                 ),
                 opts=_matrix_opts(
-                    f"{pretty}: before (ambient)", "points (clustered order)"
+                    f"{pretty}: before (ambient)", "points (clustered order)",
+                    vrange=_matrix_vrange(pretty),
                 ),
             ),
             dict(
@@ -360,7 +389,8 @@ FIGURES = [
                     "projected", dataset=pretty
                 ),
                 opts=_matrix_opts(
-                    f"{pretty}: after (k=32)", "points (same order)"
+                    f"{pretty}: after (k=32)", "points (same order)",
+                    vrange=_matrix_vrange(pretty),
                 ),
             ),
         )
@@ -369,8 +399,19 @@ FIGURES = [
         dict(
             name=f"benchmark_{ds}",
             kind="line-multi",
+            # Capped at 4 series: the house line-chart palette cycles through
+            # 4 accessibility-tested hues and repeats past that (a 5th series
+            # would silently reuse the 1st's color). RFF then JL already has
+            # its own dedicated figure (rff_stacking_*), so it is the one
+            # dropped here to make room for the new supervised variant.
             rows=lambda lang, ds=ds: bench_rows(
-                ds, {"PCA", "random Gaussian", "RFF then JL", "deep trained"}
+                ds,
+                {
+                    "PCA",
+                    "random Gaussian",
+                    "deep trained",
+                    "deep trained (supervised)",
+                },
             ),
             opts={
                 lang: dict(
@@ -385,7 +426,7 @@ FIGURES = [
         )
         for ds, pretty, sub in (
             ("bioresponse", "Bioresponse",
-             "molecular descriptors, 419 features, binary"),
+             "molecular descriptors, 1776 features, binary"),
             ("gina", "Gina", "AutoML challenge, 970 features, binary"),
             ("christine", "Christine", "AutoML challenge, 1636 features, binary"),
             ("newsgroups", "20 Newsgroups",
@@ -450,6 +491,11 @@ FIGURES = [
                     subtitle=sub,
                     width=620,
                     height=430,
+                    x_domain=(-1.6, 1.6),
+                    x_tick_step=0.2,
+                    y_domain=(0.0, 6.5),
+                    y_tick_step=0.5,
+                    y_minor_step=0.1,
                 )
                 for lang in ("en", "fr")
             },
@@ -506,7 +552,9 @@ def main() -> int:
     if a.run_sims:
         for s in SIMS:
             print(f"Running {s} ...", flush=True)
-            subprocess.run([sys.executable, s], check=True, cwd=ROOT)
+            subprocess.run(
+                [sys.executable, "-m", f"random_projections.{s}"], check=True, cwd=ROOT
+            )
 
     langs = ["fr", "en"] if a.lang == "both" else [a.lang]
     figs = [f for f in FIGURES if not a.only or a.only in f["name"]]

@@ -1,9 +1,0 @@
-dataset,metric,value
-Bioresponse,pairwise_distance_correlation,0.9957462035337695
-Bioresponse,pairwise_distance_relative_error,0.03360106432001208
-Gina,pairwise_distance_correlation,0.9423074691689036
-Gina,pairwise_distance_relative_error,0.05477157672943548
-Christine,pairwise_distance_correlation,0.8719005161990296
-Christine,pairwise_distance_relative_error,0.06737592455849602
-20 Newsgroups,pairwise_distance_correlation,0.9181780449910407
-20 Newsgroups,pairwise_distance_relative_error,0.09307411855059163
