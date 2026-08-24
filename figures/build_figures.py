@@ -167,8 +167,11 @@ def deep_trace_rows(every: int = 40):
 def bench_rows(dataset, methods):
     """(k, method, accuracy) rows for one dataset, restricted to `methods`."""
     return [
-        {"hour": float(r["k"]), "platform": r["method"],
-         "sessions": float(r["accuracy"])}
+        {
+            "hour": float(r["k"]),
+            "platform": r["method"],
+            "sessions": float(r["accuracy"]),
+        }
         for r in read_csv("benchmark.csv")
         if r["dataset"] == dataset and r["method"] in methods
     ]
@@ -177,8 +180,11 @@ def bench_rows(dataset, methods):
 def rp_pca_rows(dataset):
     """(k, method, distortion) rows for one dataset from the RP-vs-PCA sweep."""
     return [
-        {"hour": float(r["k"]), "platform": r["method"],
-         "sessions": float(r["distortion"])}
+        {
+            "hour": float(r["k"]),
+            "platform": r["method"],
+            "sessions": float(r["distortion"]),
+        }
         for r in read_csv("rp_vs_pca.csv")
         if r["dataset"] == dataset
     ]
@@ -378,7 +384,8 @@ FIGURES = [
                     "initial", dataset=pretty
                 ),
                 opts=_matrix_opts(
-                    f"{pretty}: before (ambient)", "points (clustered order)",
+                    f"{pretty}: before (ambient)",
+                    "points (clustered order)",
                     vrange=_matrix_vrange(pretty),
                 ),
             ),
@@ -389,7 +396,8 @@ FIGURES = [
                     "projected", dataset=pretty
                 ),
                 opts=_matrix_opts(
-                    f"{pretty}: after (k=32)", "points (same order)",
+                    f"{pretty}: after (k=32)",
+                    "points (same order)",
                     vrange=_matrix_vrange(pretty),
                 ),
             ),
@@ -425,12 +433,14 @@ FIGURES = [
             },
         )
         for ds, pretty, sub in (
-            ("bioresponse", "Bioresponse",
-             "molecular descriptors, 1776 features, binary"),
+            (
+                "bioresponse",
+                "Bioresponse",
+                "molecular descriptors, 1776 features, binary",
+            ),
             ("gina", "Gina", "AutoML challenge, 970 features, binary"),
             ("christine", "Christine", "AutoML challenge, 1636 features, binary"),
-            ("newsgroups", "20 Newsgroups",
-             "TF-IDF text, 2000 features, 20 classes"),
+            ("newsgroups", "20 Newsgroups", "TF-IDF text, 2000 features, 20 classes"),
         )
     ],
     *[
@@ -507,7 +517,10 @@ FIGURES = [
             name=f"constructions_{ds}",
             kind="boxplot",
             rows=lambda lang, pretty=pretty: box_rows(
-                "constructions_dist.csv", "k", "construction", "distortion",
+                "constructions_dist.csv",
+                "k",
+                "construction",
+                "distortion",
                 dataset=pretty,
             ),
             opts={

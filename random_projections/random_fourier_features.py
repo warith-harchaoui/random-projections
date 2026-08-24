@@ -236,8 +236,12 @@ def run_demo(n: int = 200) -> None:
     with open(data("rff_convergence.csv"), "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(
-            ["dataset", "n_components", "kernel_relative_error",
-             "distance_relative_error"]
+            [
+                "dataset",
+                "n_components",
+                "kernel_relative_error",
+                "distance_relative_error",
+            ]
         )
         for name in DATASETS:
             X = load_points(name, n=n, seed=0)

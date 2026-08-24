@@ -308,9 +308,9 @@ def run_demo(
 
         X_t = torch.tensor(X, dtype=torch.float32)
         ambient = _pairwise_sq_dists(X_t).numpy() ** 0.5
-        projected = _pairwise_sq_dists(
-            torch.tensor(random_net.transform(X))
-        ).numpy() ** 0.5
+        projected = (
+            _pairwise_sq_dists(torch.tensor(random_net.transform(X))).numpy() ** 0.5
+        )
         correlation = float(np.corrcoef(ambient, projected)[0, 1])
         print(
             f"{PRETTY[name]}: random corr={correlation:.3f} "

@@ -87,9 +87,7 @@ def pairwise_diffs(X: np.ndarray) -> np.ndarray:
     return X[iu[0]] - X[iu[1]]
 
 
-def sample_pair_diffs(
-    X: np.ndarray, n_pairs: int = 3000, seed: int = 0
-) -> np.ndarray:
+def sample_pair_diffs(X: np.ndarray, n_pairs: int = 3000, seed: int = 0) -> np.ndarray:
     """``n_pairs`` random distinct-pair difference vectors of ``X``.
 
     Distortion is a per-pair quantity, so a fixed sample of pairs is enough and

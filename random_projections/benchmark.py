@@ -210,9 +210,7 @@ def run_one(
             "RFF then JL": _knn_accuracy(
                 *_rff_jl(Xtr, Xte, k, gamma, big_d, rng), ytr, yte
             ),
-            "deep random": _knn_accuracy(
-                *_deep(Xtr, Xte, k, mode="random"), ytr, yte
-            ),
+            "deep random": _knn_accuracy(*_deep(Xtr, Xte, k, mode="random"), ytr, yte),
             "deep trained": _knn_accuracy(
                 *_deep(Xtr, Xte, k, mode="trained"), ytr, yte
             ),
