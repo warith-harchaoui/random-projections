@@ -47,6 +47,7 @@ Chaque module écrit une table dans `data/`, que les figures lisent ensuite.
 | `distance_matrix_comparison.py` | Une application apprise conserve toute la matrice des distances.             |
 | `deep_random_projection.py`     | Un réseau profond préserve les distances avec des poids aléatoires, et mieux une fois entraîné. |
 | `benchmark.py`                  | Chaque méthode évaluée par un classifieur des `k` plus proches voisins (`k`-NN). |
+| `patch_contrastive.py`          | Un encodeur entraîné avec PatchNCE bat les pixels bruts pour reconnaître un patch perturbé. |
 
 ## Organisation
 
@@ -88,6 +89,11 @@ Compiler la note :
 ```bash
 cd doc && tectonic RANDOM-PROJECTIONS-en.tex
 ```
+
+Une note compagne, `doc/PATCH-DISTANCE-en.tex`, transpose la même question
+de distance aux patchs d'image via une expérience PatchNCE sur une seule
+image (`random_projections/patch_contrastive.py`) ; elle se compile de la
+même façon.
 
 Des exemples d'utilisation à copier-coller sont dans [`EXAMPLES.md`](EXAMPLES.md).
 Les conventions d'ingénierie et de rédaction sont dans [`CODING.md`](CODING.md).

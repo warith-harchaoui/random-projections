@@ -1,0 +1,291 @@
+\documentclass[11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, fit, backgrounds, calc}
+\graphicspath{{../figures/}}
+
+% Local TikZ styles for this note's single schematic.
+\tikzset{
+  pnbox/.style={draw, rounded corners=2pt, minimum height=9mm, minimum width=18mm,
+                align=center, font=\small, fill=blue!5, draw=blue!50!black},
+  pnop/.style={circle, inner sep=1.6pt, draw=black!50},
+  pnarrow/.style={-{Stealth[length=2.2mm]}, thick, draw=blue!50!black},
+  pnpull/.style={-{Stealth[length=2mm]}, thick, draw=green!45!black},
+  pnpush/.style={-{Stealth[length=2mm]}, thick, dashed, draw=red!60!black},
+}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  citecolor=blue!50!black,
+  urlcolor=blue!50!black,
+  pdftitle={Patch Distance \\ A Single-Image PatchNCE Experiment},
+  pdfauthor={Warith Harchaoui}
+}
+
+\usepackage[round]{natbib}
+\bibliographystyle{plainnat}
+
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{Patch Distance\\
+A Single-Image PatchNCE Experiment}
+\author{Warith Harchaoui}
+\date{Summer 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+The rest of this note's series, \emph{Random Projections}, builds maps that
+\emph{preserve} a distance that already exists: a random or trained matrix
+keeps the pairwise distances of a dataset almost the same after compressing
+it to fewer dimensions. This companion note looks at the opposite move, a
+map that \emph{creates} a distance suited to a task rather than reproducing
+the one already in the data. Park, Efros, Zhang, and Zhu build exactly this
+inside a translation network in \citet{park2020cut}: a PatchNCE loss that
+teaches a network which small image patch belongs with which, using only
+patches drawn from a single image as their own negatives. This note strips
+that loss down to its bare mechanism, trains it on one real photograph with
+no paired second domain, and asks a narrow, checkable question: does the
+resulting notion of distance between two patches beat raw pixel distance
+at recognizing the same patch under a change of brightness, contrast, or
+mirroring, on the image it was trained on and, zero-shot, on an unrelated
+one.
+\end{abstract}
+
+\section{Why a distance that is built, not preserved}
+\label{sec:intro}
+
+Section~9 of this note's companion, \emph{Random Projections: Theory,
+Constructions, Practice, Kernel and Deep Extensions}, trains a deep
+network to keep the pairwise distances of its input close to their
+original values after compression, a \emph{quasi-isometry}: two points
+far apart before the map stay far apart after it, two points close
+before stay close after. That guarantee is only worth having when the
+input already carries a geometry worth keeping, the way a pretrained
+image encoder's output vectors already place visually similar images
+near each other and dissimilar ones far apart. Raw pixels do not have
+that property. Two crops of the same patch under a different exposure
+sit far apart in pixel space, sometimes farther apart than two crops of
+genuinely different content, so preserving pixel distance preserves the
+wrong thing.
+
+A network trained with a \emph{contrastive} objective takes the opposite
+stance: it does not try to keep any particular geometry, it tries to
+build one that answers a question the designer cares about. Hadsell,
+Chopra, and LeCun's siamese networks pull same-label points together and
+push different-label points apart \citep{hadsell2006}; \citet{park2020cut}
+apply the same pull-and-push idea at the level of image patches, inside a
+network translating images from one visual domain to another, so that a
+patch in the network's output stays recognizably the same patch as its
+counterpart in the input, however different the two domains' pixel
+statistics are. The loss responsible for that, \emph{PatchNCE}, is this
+note's whole subject.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=13mm]
+  % Source image, a 3x3 patch grid with one anchor patch.
+  \draw[draw=black!35] (0,0) rectangle (3,3);
+  \foreach \gx in {0,1,2} {
+    \foreach \gy in {0,1,2} {
+      \draw[draw=black!20] (\gx,\gy) rectangle (\gx+1,\gy+1);
+    }
+  }
+  \draw[draw=blue!55!black, fill=blue!12, line width=1pt] (1,1) rectangle (2,2);
+  \node[font=\scriptsize] at (1.5,1.5) {anchor};
+  \node[font=\scriptsize, align=center] at (1.5,-0.55) {one real image\\[-1pt]patch grid};
+
+  % The anchor's independently jittered copy, drawn apart from the grid
+  % so it never touches the grid's own cell borders.
+  \draw[draw=blue!40!black, fill=blue!6, line width=0.7pt] (3.65,1.15) rectangle (4.4,1.85);
+  \node[font=\scriptsize, align=center] at (4.025,2.15) {jittered\\[-1pt]copy};
+  \draw[pnarrow] (2,1.5) -- (3.65,1.5) node[midway, below, font=\tiny] {jitter};
+
+  \node[pnbox] (enc) at (6.6,2.3) {encoder $f$};
+  \node[pnbox] (encj) at (6.6,0.5) {encoder $f$};
+
+  \draw[pnarrow] (2,1.9) -- (enc.west);
+  \draw[pnarrow] (4.4,1.5) -- (encj.west);
+
+  \draw[draw=black!45] (10.0,1.35) circle (1.55);
+  \node[font=\scriptsize] at (10.0,3.15) {embedding space};
+  \node[pnop, fill=blue!70, draw=blue!70!black] (za) at (10.55,1.95) {};
+  \node[pnop, fill=blue!25, draw=blue!60!black] (zp) at (10.75,1.55) {};
+  \node[pnop, fill=black!12] (zn1) at (9.25,0.85) {};
+  \node[pnop, fill=black!12] (zn2) at (10.35,0.65) {};
+  \node[pnop, fill=black!12] (zn3) at (9.5,2.05) {};
+
+  \draw[pnarrow] (enc.east) -- (za);
+  \draw[pnarrow] (encj.east) -- (zp);
+  \draw[pnpull] (za) to[bend left=12] (zp);
+  \draw[pnpush] (za) -- (zn1);
+  \draw[pnpush] (za) -- (zn2);
+  \draw[pnpush] (za) -- (zn3);
+
+  \node[font=\scriptsize, green!35!black, align=left] at (12.25,2.15) {pull: same\\[-1pt]patch, jittered};
+  \node[font=\scriptsize, red!55!black, align=left] at (12.25,0.6) {push: other\\[-1pt]patches, same image};
+\end{tikzpicture}
+\caption{The PatchNCE mechanism on one image. The anchor patch and an
+independently jittered copy of itself (a brightness, contrast, and mirror
+change standing in for \citet{park2020cut}'s cross-domain correspondence,
+since this note has only one image and no second domain) are both
+encoded by the same network $f$; their embeddings are pulled together.
+Every other patch from the same image is a negative, drawn from the
+image itself and never from any other image, and is pushed away. Data:
+\code{patch\_contrastive.py}.}
+\label{fig:patchnce-mechanism}
+\end{figure}
+
+\section{The loss}
+\label{sec:loss}
+
+Fix an encoder $f$ mapping an image patch to a unit-norm vector,
+$\lVert f(x) \rVert = 1$, so that similarity between two patches is a
+plain dot product, $f(x)^\top f(y) \in [-1, 1]$, largest when the two
+patches agree. For an anchor patch $x_i$ and its jittered copy $x_i^+$,
+and every other patch $x_j$ in the same batch as a negative, the
+PatchNCE loss is a softmax cross-entropy that names $x_i^+$ the correct
+match among all of them,
+\begin{equation}
+\ell(x_i) = -\log
+\frac{\exp\!\big(f(x_i)^\top f(x_i^+) / \tau\big)}
+     {\sum_{j} \exp\!\big(f(x_i)^\top f(x_j) / \tau\big)},
+\end{equation}
+with temperature $\tau$ sharpening or softening how hard the loss
+punishes a near-miss. This is the ordinary InfoNCE loss
+\citep{hadsell2006, park2020cut}, restricted so that every negative
+$x_j$ comes from the same image as the anchor, the one restriction that
+makes it PatchNCE rather than a generic contrastive loss: nothing here
+ever compares a patch from this image against a patch from a different
+one. Training minimizes $\ell$ averaged over a batch of anchors, by
+gradient descent on the weights of $f$ alone; the jitter that produces
+$x_i^+$ (a random brightness shift, a contrast rescaling, a coin-flip
+mirror) uses no learned parameters.
+
+\section{One real image, no dataset}
+\label{sec:experiment}
+
+Every other note in this series evaluates on four real OpenML datasets.
+Here there is deliberately only one: a $512 \times 512$ photograph,
+\code{skimage.data.astronaut()}, a standard offline computer-vision test
+image needing no download. The image is cut into a grid of $32 \times
+32$ patches at stride $16$, giving $961$ overlapping patches, split into
+a training pool and a small held-out query set. A shallow convolutional
+encoder, three stride-$2$ convolutions and a two-layer projection head
+onto a $64$-dimensional unit sphere, is trained for $800$ Adam steps
+with the loss of Section~\ref{sec:loss}.
+
+The question this experiment asks is narrow on purpose: give the trained
+encoder, and separately an identical but untrained (random-weight)
+encoder as a baseline, a held-out query patch, jitter it independently
+several times (a brightness shift, a contrast change, a mirror flip, all
+of a kind the training jitter already used but at fresh random
+strengths), and ask which of the full patch pool each jittered view's
+nearest neighbor is, once under raw pixel Euclidean distance and once
+under the encoder's cosine distance. A distance that has learned
+anything about this patch should recognize the jittered view as still
+closest to its own original location, despite the jitter; raw pixel
+distance, sensitive to exactly the changes jitter introduces, need not.
+The same query set is then run, with no further training, on a second
+and unrelated image, \code{skimage.data.camera()}, to check whether
+anything the encoder learned survives past the one image it was shown or
+whether it only ever memorized that image's particular patches.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}l l c c@{}}
+\toprule
+Image & Encoder & Pixel distance & Learned distance \\
+\midrule
+Astronaut (train)     & random  & $0.39$ & $0.14$ \\
+Astronaut (train)     & trained & $0.39$ & $0.89$ \\
+Camera (zero-shot)    & random  & $0.27$ & $0.08$ \\
+Camera (zero-shot)    & trained & $0.27$ & $0.51$ \\
+\bottomrule
+\end{tabular}
+\caption{Top-1 self-recall under jitter: the fraction of independently
+jittered query views whose nearest neighbor, by the named distance, is
+the query's own original patch. Higher is better. \code{patch\_contrastive.py}.}
+\label{tab:recall}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.48\linewidth]{patch_nce_loss.pdf}\hfill
+\includegraphics[width=0.48\linewidth]{patch_nce_recall_astronaut.pdf}\\[2mm]
+\includegraphics[width=0.48\linewidth]{patch_nce_recall_camera.pdf}
+\caption{Top left, the PatchNCE loss over training on the astronaut image
+(Adam, $800$ steps). Top right and bottom, Table~\ref{tab:recall} read as
+two charts, one panel per image: for each, the trained encoder's learned
+distance (rightmost bar) against raw pixels and the untrained encoder,
+under both distances. Data: \code{patch\_contrastive.py}.}
+\label{fig:patchnce-results}
+\end{figure}
+
+Table~\ref{tab:recall} and Figure~\ref{fig:patchnce-results} report what
+that training actually bought. The pixel-distance column does not depend
+on the encoder at all, so it repeats across the random and trained rows
+by construction; it is there as the fixed baseline both encoders are
+measured against. Two results stand out. First, an untrained,
+random-weight encoder is a \emph{worse} jitter-invariant distance than
+raw pixels, not a better one: $0.14$ against a $0.39$ pixel baseline on
+the training image, $0.08$ against $0.27$ on the zero-shot one. This is
+worth sitting with, since Section~9 of the companion note shows random
+weights already preserving distances out of the box; the two claims do
+not conflict, they answer different questions. A random network
+preserves the geometry that was already there; jitter invariance is a
+geometry that has to be built, and nothing about a random projection
+builds it. Second, training with the PatchNCE loss changes that
+completely: self-recall jumps to $0.89$ on the training image, more than
+a sixfold gain over the same architecture untrained, and well past raw
+pixels. Zero-shot on an unrelated photograph the gain survives only in
+part, $0.51$, still comfortably ahead of both the pixel baseline and the
+untrained encoder, but well short of the in-distribution number, exactly
+what training on a single image predicts: some of what the encoder
+learned is generic photometric invariance, not a memorized lookup table
+of this one photograph's patches, and some of it is not.
+
+\section{What this is not}
+\label{sec:limits}
+
+This is a single-image, single-architecture experiment, not a benchmark:
+no claim here generalizes past the one photograph trained on and the one
+checked zero-shot, and the encoder is small on purpose, three
+convolutions deep, to keep the whole loop fast enough to run inside a
+note rather than a paper. \citet{park2020cut}'s own PatchNCE is one
+piece of a full image-to-image translation system, trained across two
+genuine visual domains with a generator network on top of the patch
+encoder; nothing here trains a generator or attempts translation. What
+this note isolates is narrower and, for that reason, checkable in a
+single afternoon: whether the contrastive mechanism, stripped to its
+loss and applied to nothing but one image's own patches, buys a real
+distance improvement over pixels, or does not.
+
+The framing from Section~\ref{sec:intro} is worth restating plainly. This
+note's companion trains maps that \emph{preserve} a geometry assumed
+already good, useful when compressing, say, a pretrained encoder's
+output vectors for cheap indexing. This note trains a map that
+\emph{creates} a geometry from a task-specific signal, useful when the
+raw input, pixels here, carries none worth preserving in the first
+place. The two are complementary tools for two different starting
+points, not competing answers to the same question.
+
+\clearpage
+
+\bibliography{references}
+
+\end{document}
