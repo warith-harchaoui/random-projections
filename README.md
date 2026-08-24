@@ -106,4 +106,4 @@ BSD-3-Clause.
 
 ## Author
 
-Warith Harchaoui, <https://warith-harchaoui.github.io/>.
+Warith Harchaoui, <https://deraison.ai>.
