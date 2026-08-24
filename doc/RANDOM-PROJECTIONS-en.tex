@@ -1711,6 +1711,22 @@ rest; and, once a fixed dataset and its labels are actually in hand,
 know exactly what is being traded away by moving past that guarantee,
 rather than assuming the fancier method always wins.
 
+\section{Reproducible Scientific Investigations}
+\label{sec:reproducibility}
+
+Every number, table, and figure in this note comes from code, not from
+hand-picked examples: the four dataset loaders, every method compared
+above, and the tests that check them live at
+\url{https://github.com/warith-harchaoui/random-projections}.
+\code{pip install -r requirements.txt} followed by \code{python -m
+random\_projections.<name>} (\code{benchmark}, \code{optimized\_jl},
+\code{rp\_vs\_pca}, and the rest, one module per experiment) reproduces
+any result named in the sections above; \code{pytest} runs the test
+suite; \code{cd doc \&\& tectonic RANDOM-PROJECTIONS-en.tex} rebuilds
+this document from source. The companion note on image-patch distances
+(Section~\ref{sec:deep}'s contrastive idea, applied to pixels instead of
+tabular features) lives in the same repository.
+
 \clearpage
 
 \bibliography{references}

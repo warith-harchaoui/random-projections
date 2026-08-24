@@ -284,6 +284,22 @@ raw input, pixels here, carries none worth preserving in the first
 place. The two are complementary tools for two different starting
 points, not competing answers to the same question.
 
+\section{Reproducible Scientific Investigations}
+\label{sec:reproducibility}
+
+Every number and figure above comes from running code against the two
+real images named in Section~\ref{sec:experiment}, not from a curated
+example: the patch encoder, the loss, and the evaluation live in
+\code{random\_projections/\allowbreak patch\_contrastive.py}, in the
+same repository as this note's companion,
+\url{https://github.com/warith-harchaoui/random-projections}.
+\code{pip install -r requirements.txt} followed by \code{python -m
+random\_projections.patch\_contrastive} reproduces the loss curve and
+recall numbers above; \code{pytest tests/\allowbreak
+test\_patch\_contrastive.py} runs the fast, deterministic sanity checks
+(shapes, loss ordering, recall well-formedness); \code{cd doc \&\&
+tectonic PATCH-DISTANCE-en.tex} rebuilds this document from source.
+
 \clearpage
 
 \bibliography{references}
