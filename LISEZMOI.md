@@ -105,6 +105,10 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
+## Licence
+
+BSD-3-Clause.
+
 ## Auteur
 
 Warith Harchaoui, <https://warith-harchaoui.github.io/>.

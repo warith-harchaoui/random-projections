@@ -16,10 +16,15 @@ its figures) are:
   `requirements-dev.txt`. Package metadata in `pyproject.toml`.
 - **Tests.** `pytest`, covering normal behaviour, error paths, and boundaries.
 - **Linting.** `ruff` with the settings in `ruff.toml`.
+- **Continuous integration.** GitHub Actions runs `pytest` and `ruff` on every
+  push and pull request; a weekly job sweeps the full supported Python range.
+  A `pre-push` git hook mirrors the same checks locally. See
+  [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **License.** BSD-3-Clause, the same license as scikit-learn.
 
-There is no API, no graphical interface, no Model Context Protocol server, no
-Agent Skill, and no continuous-integration workflow: those sections of the
-standard are out of scope for this repository.
+There is no API, no graphical interface, no Model Context Protocol server, and
+no Agent Skill: those sections of the standard are out of scope for this
+repository.
 
 Prose in this repository (the note, `README.md`, `LISEZMOI.md`) follows the
 writing charters for English
