@@ -275,7 +275,7 @@ the failure-probability bound holds simultaneously over
 every pair, not merely on average across pairs.
 
 \textbf{A worked example, in numbers that mean something.} scikit-learn's
-\code{johnson\_lindenstrauss\_min\_dim} helper implements this same
+\code{johnson\_\allowbreak lindenstrauss\_\allowbreak min\_dim} helper implements this same
 $O(\log n/\varepsilon^2)$ formula with an explicit constant; for
 $n = 10^6$ points, a million rows, it returns $k=663$ target dimensions
 at $\varepsilon=0.5$ (distances allowed to drift by up to $50\%$),
@@ -370,7 +370,7 @@ Method & Looks at the data? & Cost ($n$ points, target $k$) & Decomposition? \\
 \midrule
 PCA / truncated SVD        & yes & $O(ndk)$ to $O(nd\min(n,d))$ & eigen / SVD \\
 Dense Gaussian projection  & no  & $O(ndk)$                      & none \\
-Sparse projection (Achlioptas) & no & $\sim O(ndk)/3$ (two-thirds zeros) & none \\
+Sparse projection (Achlioptas) & no & $\sim O(ndk)/3$ & none \\
 Fast JL transform (FJLT)   & no  & $O(nd\log d)$                 & none \\
 \bottomrule
 \end{tabular}
@@ -1306,20 +1306,31 @@ tracks the diagonal with no weight learned, a direct illustration of \citet{giry
 \end{figure}
 
 \textbf{The map can also be trained toward the guarantee, still without labels.}
-Section~\ref{sec:optimization} learned a \emph{linear} matrix by
-optimizing over the sampler that draws it rather than over the matrix
-itself. Tsikouras, Pantis, Mitliagkas, and Tzamos show that this
-variance-reduction derandomization is not specific to the linear case:
-it is a special case of a general lemma explaining the emergence of
-structure in neural networks, one whose explicit applications include
-computing a Johnson-Lindenstrauss embedding \citep{tsikouras2025derand}.
-We then train the deep network's weights by gradient descent to minimize
-the distortion of the pairwise distances on a specific dataset, using
-only the points $x_1, \dots, x_n$ themselves, never their labels.
-Figure~\ref{fig:deep-train} follows that descent on each dataset:
-starting from the random network's mean relative distortion near $0.23$,
-it drops to between about $0.03$ and $0.04$ and stays there, the exact
-values collected in Table~\ref{tab:deep}.
+Training a network by gradient descent to keep its output distances close
+to a set of reference distances is not new. Sammon's nonlinear mapping did
+exactly this by numerical optimization in 1969 \citep{sammon1969}, and
+Hadsell, Chopra, and LeCun's invariant-mapping network, met again below in
+its contrastive form, trained a deep architecture the same way in 2006
+\citep{hadsell2006}. What Tsikouras, Pantis, Mitliagkas, and Tzamos add is
+not the training itself but a certificate for it. Section~\ref{sec:optimization}'s
+variance-reduction derandomization, used there to draw a fixed linear matrix,
+is a special case of a broader lemma about structure discovery in neural
+networks, whose explicit applications include a deep Johnson-Lindenstrauss
+embedding \citep{tsikouras2025derand}: under that lemma, optimizing converges
+to a map that certifiably satisfies the worst-case $(1\pm\varepsilon)$ bound
+of Section~\ref{sec:jl}, uniform over every pair, not merely a map that
+happens to score well on average. What follows here trains toward that
+target empirically rather than invoking the certificate: the network's
+weights are optimized by gradient descent (the loss, mean relative
+pairwise distortion, is \code{relative\_distortion} in
+\code{deep\_random\_projection.py}, minimized by
+\code{DeepRandomProjection.fit}) using only the points $x_1, \dots, x_n$
+themselves, never their labels. Figure~\ref{fig:deep-train} follows that
+descent on each dataset: starting from the random network's mean relative
+distortion near $0.23$, it drops to between about $0.03$ and $0.04$ and
+stays there, the exact values collected in Table~\ref{tab:deep}; this is
+the average result the optimization reaches in practice, not a proof that
+every single pair clears the $(1\pm\varepsilon)$ bound.
 
 \begin{figure}[H]
 \centering
@@ -1376,7 +1387,8 @@ between their embeddings, the loss over one pair is
 \begin{equation}
 \ell(i,j) = y_{ij}\, D_{ij} \;+\; (1-y_{ij})\, \max(0,\, m - D_{ij}),
 \end{equation}
-summed or averaged over all pairs in the batch. Picture a school dance
+summed or averaged over all pairs in the batch (\code{fit\_supervised} in
+\code{deep\_random\_projection.py}). Picture a school dance
 floor where every pair of students either wears a matching badge or
 does not: same-badge pairs feel a gentle pull toward each other, and
 different-badge pairs feel a push apart, but only while they are still
@@ -1413,6 +1425,25 @@ Section~\ref{sec:usecases}, locality-sensitive hashing, which DkNN uses to find
 the neighbors without scanning the whole training set. The two extensions of this
 note therefore close on a single system: a deep map preserves the geometry, and
 random projections make searching that geometry cheap.
+
+\textbf{Not a competitor to representation learning, a complement to it.}
+Every map in this section, random or trained, label-free or contrastive,
+answers the same narrow question: given a geometry that already exists on
+the input, preserve as much of it as possible in fewer dimensions. An
+encoder such as an autoencoder, or a self-supervised network like DINO,
+answers a different question: what geometry should exist in the first
+place. Its training objective typically distorts the input space on
+purpose, pulling together inputs that look nothing alike at the pixel
+level but share meaning and pushing apart inputs that look similar but do
+not. That is exactly the deformation a distance-preserving map, by
+construction, refuses to make. The two are therefore not competing
+solutions to the same problem. An encoder is worth running when the raw
+input geometry is not the one you want, since its distances are pixel
+distances, not semantic ones. A distance-preserving map of the kind built
+in this section is worth running afterward, on the encoder's output, when
+that output already carries a geometry worth keeping, for instance a bank
+of DINO embeddings to index and search cheaply. Section~\ref{sec:usecases}
+and the DkNN construction above are exactly this second role.
 
 \textbf{The full arc.} Four steps meet. The linear random projection
 (Section~\ref{sec:jl}) draws a matrix without looking at the data and
